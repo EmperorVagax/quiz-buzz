@@ -12,6 +12,7 @@ import pygame
 from .buzz_hid import ANSWER_TO_COLOR, BuzzDevice, BuzzEvent, describe_connection
 from .game import GameState, Phase
 from .questions import COLOR_ORDER, load_questions
+from .tts import DEFAULT_INSTRUCT, DEFAULT_MODEL, VoiceAnnouncer, question_speech
 
 # Buzz button colors (screen + controller)
 COLORS = {
@@ -62,6 +63,7 @@ class HostApp:
         fullscreen: bool,
         limit: int | None,
         window_size: tuple[int, int] = (1280, 800),
+        voice: VoiceAnnouncer | None = None,
     ) -> None:
         pygame.init()
         pygame.display.set_caption("QuizBuzz")
@@ -80,26 +82,74 @@ class HostApp:
         self.game = GameState(questions=questions)
         self.buzz = BuzzDevice()
         self.buzz.open()
+        self.voice = voice or VoiceAnnouncer(enabled=False)
         self._led_refresh_at = 0.0
+        self._last_phase: Phase | None = None
+        self._last_index: int | None = None
+        self._last_result_id: int | None = None
         self.running = True
         self.fullscreen = fullscreen
 
     def close(self) -> None:
+        self.voice.close()
         self.buzz.close()
         pygame.quit()
 
     def run(self) -> None:
+        if self.game.phase == Phase.LOBBY and self.voice.status.ready:
+            self.voice.speak_cue("welcome", interrupt=False)
+            self._prefetch_question(0)
         while self.running:
             now = time.monotonic()
+            prev_phase = self.game.phase
+            prev_index = self.game.index
             self._handle_pygame_events(now)
             events = self._poll_input()
             self.game.handle_events(events, now)
             self.game.tick(now)
+            self._on_game_changed(prev_phase, prev_index)
+            self.voice.tick()
             self._sync_leds(now)
             self._draw(now)
             pygame.display.flip()
             self.clock.tick(60)
         self.close()
+
+    def _prefetch_question(self, index: int) -> None:
+        if 0 <= index < len(self.game.questions):
+            q = self.game.questions[index]
+            self.voice.prefetch(question_speech(index + 1, q.question))
+
+    def _on_game_changed(self, prev_phase: Phase, prev_index: int) -> None:
+        g = self.game
+        # Buzz lock-in: cut speech so players can hear themselves / focus
+        if prev_phase == Phase.WAIT_BUZZ and g.phase == Phase.WAIT_ANSWER:
+            self.voice.stop_playback()
+
+        if g.phase == Phase.WAIT_BUZZ and (prev_phase != Phase.WAIT_BUZZ or prev_index != g.index):
+            q = g.current
+            if q is not None:
+                self.voice.speak(question_speech(g.question_number, q.question))
+                self._prefetch_question(g.index + 1)
+
+        if g.phase == Phase.REVEAL and g.last_result is not None:
+            rid = id(g.last_result)
+            if rid != self._last_result_id:
+                self._last_result_id = rid
+                if g.last_result.timed_out and g.last_result.answer is None and g.last_result.controller is None:
+                    self.voice.speak_cue("times_up")
+                elif g.last_result.timed_out:
+                    self.voice.speak_cue("times_up")
+                elif g.last_result.correct:
+                    self.voice.speak_cue("correct")
+                else:
+                    self.voice.speak_cue("wrong")
+
+        if g.phase == Phase.FINAL and prev_phase != Phase.FINAL:
+            self.voice.speak_cue("final")
+
+        self._last_phase = g.phase
+        self._last_index = g.index
 
     def _poll_input(self) -> list[BuzzEvent]:
         if not self.buzz.connected:
@@ -194,6 +244,9 @@ class HostApp:
         status = describe_connection() if self.buzz.connected else (self.buzz.last_error or "Buzz: not connected")
         color = COLORS["correct"] if self.buzz.connected else COLORS["wrong"]
         self.screen.blit(self.font_sm.render(status, True, color), (40, 78))
+        if self.voice.enabled:
+            vcolor = COLORS["correct"] if self.voice.status.ready else COLORS["wrong"]
+            self.screen.blit(self.font_tiny.render(self.voice.status.detail, True, vcolor), (40, 100))
         # scores
         x = w - 40
         for i in range(3, -1, -1):
@@ -325,6 +378,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fullscreen", action="store_true", help="Start in fullscreen")
     p.add_argument("--limit", type=int, default=None, help="Only play the first N questions (after shuffle)")
     p.add_argument("--window", default="1280x800", help="Window size WxH")
+    p.add_argument("--tts", action="store_true", help="Enable local Qwen3-TTS voice (mlx-audio worker)")
+    p.add_argument("--tts-python", type=str, default=None, help="Python binary with mlx-audio (else auto-detect)")
+    p.add_argument("--tts-model", type=str, default=DEFAULT_MODEL, help="Hugging Face / local MLX model id")
+    p.add_argument("--tts-voice", type=str, default=DEFAULT_INSTRUCT, help="VoiceDesign instruct / voice preset")
     return p
 
 
@@ -339,11 +396,21 @@ def main(argv: list[str] | None = None) -> int:
     # Smoke-check questions early for clearer errors
     load_questions(args.questions, shuffle=False)
 
+    voice = VoiceAnnouncer(
+        enabled=bool(args.tts),
+        model=args.tts_model,
+        instruct=args.tts_voice,
+        python_bin=args.tts_python,
+    )
+    vstatus = voice.start()
+    print(f"Voice: {vstatus.detail}")
+
     app = HostApp(
         questions_path=args.questions,
         fullscreen=args.fullscreen,
         limit=args.limit,
         window_size=(ww, hh),
+        voice=voice,
     )
     print(describe_connection())
     print("Color map: choices[0]=blue, [1]=orange, [2]=green, [3]=yellow; red=buzz")

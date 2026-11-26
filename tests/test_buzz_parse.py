@@ -10,10 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quiz_buzz.buzz_hid import ControllerState, edges_from_states, parse_button_bits
+from quiz_buzz.buzz_hid import BuzzEvent, ControllerState, edges_from_states, parse_button_bits
 from quiz_buzz.game import GameState, Phase
 from quiz_buzz.questions import load_questions
-from quiz_buzz.buzz_hid import BuzzEvent
+from quiz_buzz.tts import cache_key, question_speech, resolve_tts_python
 
 
 def _report(*controller_bits: int, with_id: bool = True) -> bytes:
@@ -105,6 +105,18 @@ class GameTests(unittest.TestCase):
         g.handle_events([BuzzEvent(2, "answer", g.current.correct)], now)  # type: ignore[union-attr]
         self.assertEqual(g.phase, Phase.REVEAL)
         self.assertEqual(g.led_states(now), (False, False, True, False))
+
+
+class TtsHelperTests(unittest.TestCase):
+    def test_question_speech(self) -> None:
+        self.assertEqual(question_speech(3, "  What is  water? "), "Question 3. What is water?")
+
+    def test_cache_key_stable(self) -> None:
+        a = cache_key("Hello", "voice", "model")
+        b = cache_key("Hello", "voice", "model")
+        c = cache_key("Hello!", "voice", "model")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
 
 
 if __name__ == "__main__":

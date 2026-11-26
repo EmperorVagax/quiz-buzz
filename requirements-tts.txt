@@ -1,0 +1,5 @@
+# Optional local TTS (install into a Python 3.12 venv — not the 3.14 pygame venv).
+# Example: use /Users/sjolsthoorn/Development/mlx-audio-lab/.venv which already has these.
+mlx-audio>=0.4.2
+soundfile>=0.12
+numpy>=1.26

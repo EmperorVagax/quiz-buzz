@@ -39,6 +39,7 @@ python -m quiz_buzz --fullscreen
 python -m quiz_buzz --limit 10
 python -m quiz_buzz --questions data/questions.json
 python -m quiz_buzz --window 1600x900
+python -m quiz_buzz --tts --limit 5          # local Qwen3-TTS voice (see below)
 ```
 
 ## Button / answer mapping
@@ -103,6 +104,58 @@ Replace or point `--questions` at your own pack. Keep four choices; `correct` mu
 ## HID stack choice
 
 Custom driver in `quiz_buzz/buzz_hid.py` using **hidapi** (not a Windows-only Buzz library, not pywinusb). pyusb is optional and unused by default (no libusb backend required).
+
+## Local AI voice (optional)
+
+QuizBuzz can read questions aloud with **Qwen3-TTS VoiceDesign** via MLX:
+
+`mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16`
+
+TTS runs in a **side process** so the pygame + Buzz loop stays responsive. WAVs are cached under `.tts_cache/` (or `QUIZBUZZ_TTS_CACHE`).
+
+### Why a second Python?
+
+The game venv may be Python 3.14 (pygame/hidapi). `mlx-audio` on this Mac runs under **Python 3.12** (e.g. `~/Development/mlx-audio-lab/.venv`). QuizBuzz auto-detects that interpreter, or you set `QUIZBUZZ_TTS_PYTHON`.
+
+### Install TTS deps (once)
+
+```bash
+# Option A — reuse the existing lab venv (already set up on Sjoerd’s Mac):
+#   /Users/sjolsthoorn/Development/mlx-audio-lab/.venv
+
+# Option B — dedicated 3.12 venv:
+python3.12 -m venv ~/Development/quiz-buzz-tts-venv
+source ~/Development/quiz-buzz-tts-venv/bin/activate
+pip install -r requirements-tts.txt
+export QUIZBUZZ_TTS_PYTHON=~/Development/quiz-buzz-tts-venv/bin/python
+```
+
+First run downloads/loads the model from the Hugging Face cache (already present if you’ve used the lab).
+
+### Run with voice
+
+```bash
+cd ~/Development/quiz-buzz
+source .venv/bin/activate
+python -m quiz_buzz --tts --limit 5
+# or pin the interpreter:
+python -m quiz_buzz --tts --tts-python /Users/sjolsthoorn/Development/mlx-audio-lab/.venv/bin/python
+```
+
+Without `--tts`, or if mlx-audio/model is missing, the quiz runs silently (status line explains why).
+
+### What gets spoken
+
+| Moment | Line |
+|--------|------|
+| Lobby | Short welcome |
+| New question | `Question N. …` (choices stay on-screen only) |
+| Reveal | Correct / Wrong / Time’s up |
+| End | Final scores |
+
+Buzz-in **stops** playback so the host voice doesn’t talk over answering. Next questions are prefetched in the background.
+
+Voice preset is a VoiceDesign instruct string (`--tts-voice` to override).
 
 ## Repo / remote
 
