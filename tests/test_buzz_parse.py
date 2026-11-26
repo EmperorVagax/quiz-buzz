@@ -87,6 +87,25 @@ class GameTests(unittest.TestCase):
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)
         self.assertGreaterEqual(len(qs), 40)
 
+    def test_led_blink_then_lock(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:2]
+        g = GameState(questions=qs, buzz_timeout_s=20, answer_timeout_s=8, reveal_seconds=1.0)
+        now = 100.0
+        g.start(now)
+        self.assertEqual(g.phase, Phase.WAIT_BUZZ)
+        # All four blink in sync (2 Hz → half-period 0.25s)
+        self.assertEqual(g.led_states(now, blink_hz=2.0), (True, True, True, True))
+        self.assertEqual(g.led_states(now + 0.26, blink_hz=2.0), (False, False, False, False))
+        self.assertEqual(g.led_states(now + 0.51, blink_hz=2.0), (True, True, True, True))
+        # Lock-in: only presser stays on
+        g.handle_events([BuzzEvent(2, "buzz")], now)
+        self.assertEqual(g.phase, Phase.WAIT_ANSWER)
+        self.assertEqual(g.led_states(now), (False, False, True, False))
+        self.assertEqual(g.led_states(now + 0.26), (False, False, True, False))
+        g.handle_events([BuzzEvent(2, "answer", g.current.correct)], now)  # type: ignore[union-attr]
+        self.assertEqual(g.phase, Phase.REVEAL)
+        self.assertEqual(g.led_states(now), (False, False, True, False))
+
 
 if __name__ == "__main__":
     unittest.main()

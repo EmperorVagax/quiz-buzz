@@ -160,7 +160,7 @@ class BuzzDevice:
             self.connected = True
             self.last_error = None
             self._prev = [ControllerState() for _ in range(4)]
-            self.set_leds(False, False, False, False)
+            self.set_leds(False, False, False, False, force=True)
             return True
         except Exception as exc:  # noqa: BLE001 — surface to UI
             self.last_error = str(exc)
@@ -171,7 +171,7 @@ class BuzzDevice:
     def close(self) -> None:
         if self._dev is not None:
             try:
-                self.set_leds(False, False, False, False)
+                self.set_leds(False, False, False, False, force=True)
             except Exception:  # noqa: BLE001
                 pass
             try:
@@ -181,10 +181,12 @@ class BuzzDevice:
         self._dev = None
         self.connected = False
 
-    def set_leds(self, *states: bool) -> None:
-        """Set the four red handset LEDs (True = on)."""
-        leds = list(states[:4]) + [False] * 4
-        self._leds = [bool(x) for x in leds[:4]]
+    def set_leds(self, *states: bool, force: bool = False) -> None:
+        """Set the four red handset LEDs (True = on). Skips write if unchanged."""
+        leds = [bool(x) for x in (list(states[:4]) + [False] * 4)[:4]]
+        if not force and leds == self._leds and self.connected:
+            return
+        self._leds = leds
         self._write_leds()
 
     def light_only(self, controller: int | None) -> None:
@@ -196,7 +198,7 @@ class BuzzDevice:
     def refresh_leds(self) -> None:
         """Re-send LED state (Buzz LEDs time out without periodic refresh)."""
         if self.connected:
-            self._write_leds()
+            self.set_leds(*self._leds, force=True)
 
     def _write_leds(self) -> None:
         if self._dev is None:

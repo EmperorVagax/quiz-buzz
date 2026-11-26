@@ -152,3 +152,25 @@ class GameState:
         if self.phase_deadline is None:
             return None
         return max(0.0, self.phase_deadline - now)
+
+    def led_states(self, now: float, *, blink_hz: float = 2.0) -> tuple[bool, bool, bool, bool]:
+        """Desired handset LED pattern for the current phase.
+
+        WAIT_BUZZ: all four LEDs blink together (invite to buzz).
+        WAIT_ANSWER / REVEAL after a lock-in: only the presser's LED stays on.
+        Otherwise: all off.
+        """
+        if self.phase == Phase.WAIT_BUZZ:
+            on = int(now * blink_hz * 2) % 2 == 0
+            return (on, on, on, on)
+
+        locked: int | None = None
+        if self.phase == Phase.WAIT_ANSWER:
+            locked = self.locked_player
+        elif self.phase == Phase.REVEAL and self.last_result is not None:
+            locked = self.last_result.controller
+
+        leds = [False, False, False, False]
+        if locked is not None and 0 <= locked < 4:
+            leds[locked] = True
+        return (leds[0], leds[1], leds[2], leds[3])

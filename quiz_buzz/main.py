@@ -109,14 +109,8 @@ class HostApp:
         return self.buzz.poll()
 
     def _sync_leds(self, now: float) -> None:
-        g = self.game
-        if g.phase == Phase.WAIT_ANSWER and g.locked_player is not None:
-            desired = g.locked_player
-        elif g.phase == Phase.REVEAL and g.last_result and g.last_result.controller is not None:
-            desired = g.last_result.controller
-        else:
-            desired = None
-        self.buzz.light_only(desired)
+        # WAIT_BUZZ: all handsets blink. After lock-in: only the presser stays lit.
+        self.buzz.set_leds(*self.game.led_states(now))
         if now >= self._led_refresh_at:
             self.buzz.refresh_leds()
             self._led_refresh_at = now + 15.0

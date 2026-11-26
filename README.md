@@ -56,8 +56,8 @@ JSON `correct` is an index into `choices[4]`, matching Buzz colors:
 
 Round flow:
 
-1. Question shown → anyone may press **Red** to buzz in  
-2. First buzz locks that player (their LED lights) → they press a color  
+1. Question shown → all handset LEDs **blink** → anyone may press **Red** to buzz in  
+2. First buzz locks that player (only their LED stays on; others off) → they press a color  
 3. Correct answer revealed → scores update → next question  
 4. End screen with rankings  
 
