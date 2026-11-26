@@ -1,0 +1,302 @@
+[
+  {
+    "question": "What is the capital of France?",
+    "choices": ["Paris", "Lyon", "Marseille", "Nice"],
+    "correct": 0
+  },
+  {
+    "question": "Which planet is known as the Red Planet?",
+    "choices": ["Venus", "Mars", "Jupiter", "Mercury"],
+    "correct": 1
+  },
+  {
+    "question": "How many continents are there on Earth?",
+    "choices": ["Five", "Six", "Seven", "Eight"],
+    "correct": 2
+  },
+  {
+    "question": "What is H2O more commonly known as?",
+    "choices": ["Salt", "Oxygen", "Hydrogen", "Water"],
+    "correct": 3
+  },
+  {
+    "question": "Who painted the Mona Lisa?",
+    "choices": ["Leonardo da Vinci", "Michelangelo", "Raphael", "Donatello"],
+    "correct": 0
+  },
+  {
+    "question": "Which ocean is the largest?",
+    "choices": ["Atlantic", "Pacific", "Indian", "Arctic"],
+    "correct": 1
+  },
+  {
+    "question": "In which country were the Olympic Games invented?",
+    "choices": ["Italy", "Egypt", "Greece", "China"],
+    "correct": 2
+  },
+  {
+    "question": "What is the chemical symbol for gold?",
+    "choices": ["Go", "Gd", "Ag", "Au"],
+    "correct": 3
+  },
+  {
+    "question": "How many strings does a standard violin have?",
+    "choices": ["Four", "Five", "Six", "Three"],
+    "correct": 0
+  },
+  {
+    "question": "Which animal is known as the King of the Jungle?",
+    "choices": ["Tiger", "Lion", "Elephant", "Gorilla"],
+    "correct": 1
+  },
+  {
+    "question": "What year did the Berlin Wall fall?",
+    "choices": ["1987", "1988", "1989", "1990"],
+    "correct": 2
+  },
+  {
+    "question": "Which gas do plants absorb from the atmosphere?",
+    "choices": ["Oxygen", "Nitrogen", "Hydrogen", "Carbon dioxide"],
+    "correct": 3
+  },
+  {
+    "question": "What is the largest mammal?",
+    "choices": ["Blue whale", "African elephant", "Giraffe", "Hippopotamus"],
+    "correct": 0
+  },
+  {
+    "question": "Which language has the most native speakers worldwide?",
+    "choices": ["English", "Mandarin Chinese", "Spanish", "Hindi"],
+    "correct": 1
+  },
+  {
+    "question": "How many degrees are in a right angle?",
+    "choices": ["45", "60", "90", "180"],
+    "correct": 2
+  },
+  {
+    "question": "Which instrument has 88 keys?",
+    "choices": ["Organ", "Harpsichord", "Accordion", "Piano"],
+    "correct": 3
+  },
+  {
+    "question": "What is the hardest natural substance on Earth?",
+    "choices": ["Diamond", "Quartz", "Topaz", "Corundum"],
+    "correct": 0
+  },
+  {
+    "question": "Which country is home to the kangaroo?",
+    "choices": ["New Zealand", "Australia", "South Africa", "Indonesia"],
+    "correct": 1
+  },
+  {
+    "question": "Who wrote 'Romeo and Juliet'?",
+    "choices": ["Charles Dickens", "Jane Austen", "William Shakespeare", "Mark Twain"],
+    "correct": 2
+  },
+  {
+    "question": "What is the boiling point of water at sea level (°C)?",
+    "choices": ["90", "95", "110", "100"],
+    "correct": 3
+  },
+  {
+    "question": "Which planet is closest to the Sun?",
+    "choices": ["Mercury", "Venus", "Earth", "Mars"],
+    "correct": 0
+  },
+  {
+    "question": "What currency is used in Japan?",
+    "choices": ["Won", "Yen", "Yuan", "Ringgit"],
+    "correct": 1
+  },
+  {
+    "question": "How many sides does a hexagon have?",
+    "choices": ["Five", "Seven", "Six", "Eight"],
+    "correct": 2
+  },
+  {
+    "question": "Which metal is liquid at room temperature?",
+    "choices": ["Sodium", "Lead", "Aluminum", "Mercury"],
+    "correct": 3
+  },
+  {
+    "question": "What is the capital of Japan?",
+    "choices": ["Tokyo", "Osaka", "Kyoto", "Nagoya"],
+    "correct": 0
+  },
+  {
+    "question": "Which bone is the longest in the human body?",
+    "choices": ["Tibia", "Femur", "Humerus", "Fibula"],
+    "correct": 1
+  },
+  {
+    "question": "In computing, what does CPU stand for?",
+    "choices": ["Central Power Unit", "Computer Processing Utility", "Central Processing Unit", "Core Program Unit"],
+    "correct": 2
+  },
+  {
+    "question": "Which sport uses a shuttlecock?",
+    "choices": ["Tennis", "Squash", "Table tennis", "Badminton"],
+    "correct": 3
+  },
+  {
+    "question": "What is the smallest prime number?",
+    "choices": ["2", "1", "3", "0"],
+    "correct": 0
+  },
+  {
+    "question": "Which desert is the largest hot desert in the world?",
+    "choices": ["Gobi", "Sahara", "Kalahari", "Arabian"],
+    "correct": 1
+  },
+  {
+    "question": "How many players are on a football (soccer) team on the pitch?",
+    "choices": ["9", "10", "11", "12"],
+    "correct": 2
+  },
+  {
+    "question": "Which element has the chemical symbol O?",
+    "choices": ["Osmium", "Oxide", "Ozone", "Oxygen"],
+    "correct": 3
+  },
+  {
+    "question": "What is the capital of Belgium?",
+    "choices": ["Brussels", "Antwerp", "Ghent", "Bruges"],
+    "correct": 0
+  },
+  {
+    "question": "Which composer wrote the 'Moonlight Sonata'?",
+    "choices": ["Mozart", "Beethoven", "Bach", "Chopin"],
+    "correct": 1
+  },
+  {
+    "question": "How many minutes are in a day?",
+    "choices": ["1200", "1400", "1440", "1480"],
+    "correct": 2
+  },
+  {
+    "question": "Which fruit is traditionally associated with Newton’s gravity story?",
+    "choices": ["Orange", "Pear", "Banana", "Apple"],
+    "correct": 3
+  },
+  {
+    "question": "What does DNA stand for?",
+    "choices": ["Deoxyribonucleic acid", "Dynamic nuclear acid", "Dioxynitric acid", "Dual nucleic acid"],
+    "correct": 0
+  },
+  {
+    "question": "Which country gifted the Statue of Liberty to the USA?",
+    "choices": ["Spain", "France", "Italy", "United Kingdom"],
+    "correct": 1
+  },
+  {
+    "question": "What is the square root of 81?",
+    "choices": ["7", "8", "9", "10"],
+    "correct": 2
+  },
+  {
+    "question": "Which sea lies between Europe and Africa?",
+    "choices": ["Black Sea", "Red Sea", "Caspian Sea", "Mediterranean Sea"],
+    "correct": 3
+  },
+  {
+    "question": "Who was the first person to walk on the Moon?",
+    "choices": ["Neil Armstrong", "Buzz Aldrin", "Yuri Gagarin", "Michael Collins"],
+    "correct": 0
+  },
+  {
+    "question": "Which vitamin is produced when skin is exposed to sunlight?",
+    "choices": ["Vitamin A", "Vitamin D", "Vitamin C", "Vitamin B12"],
+    "correct": 1
+  },
+  {
+    "question": "In which city is the Colosseum located?",
+    "choices": ["Athens", "Milan", "Rome", "Naples"],
+    "correct": 2
+  },
+  {
+    "question": "What is the main gas in Earth’s atmosphere?",
+    "choices": ["Oxygen", "Carbon dioxide", "Argon", "Nitrogen"],
+    "correct": 3
+  },
+  {
+    "question": "Which chess piece can only move diagonally?",
+    "choices": ["Bishop", "Knight", "Rook", "Queen"],
+    "correct": 0
+  },
+  {
+    "question": "What is the capital of Canada?",
+    "choices": ["Toronto", "Ottawa", "Vancouver", "Montreal"],
+    "correct": 1
+  },
+  {
+    "question": "How many hearts does an octopus have?",
+    "choices": ["One", "Two", "Three", "Four"],
+    "correct": 2
+  },
+  {
+    "question": "Which planet has the most moons?",
+    "choices": ["Jupiter", "Uranus", "Neptune", "Saturn"],
+    "correct": 3
+  },
+  {
+    "question": "What is 15 × 4?",
+    "choices": ["60", "45", "75", "50"],
+    "correct": 0
+  },
+  {
+    "question": "Which mountain is the highest above sea level?",
+    "choices": ["K2", "Mount Everest", "Kangchenjunga", "Lhotse"],
+    "correct": 1
+  },
+  {
+    "question": "In music, how many notes are in a standard major scale?",
+    "choices": ["Five", "Six", "Seven", "Eight"],
+    "correct": 2
+  },
+  {
+    "question": "Which bird is often a symbol of peace?",
+    "choices": ["Eagle", "Swan", "Sparrow", "Dove"],
+    "correct": 3
+  },
+  {
+    "question": "What is the capital of Spain?",
+    "choices": ["Madrid", "Barcelona", "Seville", "Valencia"],
+    "correct": 0
+  },
+  {
+    "question": "Which scientist proposed the theory of general relativity?",
+    "choices": ["Newton", "Einstein", "Hawking", "Bohr"],
+    "correct": 1
+  },
+  {
+    "question": "How many legs does a spider have?",
+    "choices": ["Six", "Ten", "Eight", "Twelve"],
+    "correct": 2
+  },
+  {
+    "question": "Which color is made by mixing blue and yellow?",
+    "choices": ["Purple", "Orange", "Brown", "Green"],
+    "correct": 3
+  },
+  {
+    "question": "What is the largest country by land area?",
+    "choices": ["Russia", "Canada", "China", "United States"],
+    "correct": 0
+  },
+  {
+    "question": "Which river flows through Egypt?",
+    "choices": ["Amazon", "Nile", "Danube", "Yangtze"],
+    "correct": 1
+  },
+  {
+    "question": "In binary, what is 1010 in decimal?",
+    "choices": ["8", "12", "10", "14"],
+    "correct": 2
+  },
+  {
+    "question": "Which festival is also called All Hallows’ Eve?",
+    "choices": ["Christmas", "Easter", "Thanksgiving", "Halloween"],
+    "correct": 3
+  }
+]

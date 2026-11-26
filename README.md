@@ -1,0 +1,102 @@
+# QuizBuzz
+
+Local macOS quiz for up to four **PS3 Buzz!** controllers. One host screen (pygame); players look at the TV/monitor and press the colored buttons.
+
+## Requirements
+
+- macOS with Python 3.10+
+- Homebrew `hidapi` (recommended on Apple Silicon)
+- PS3 Buzz wired USB hub (Sony / Namtai — VID `0x054C`, PID `0x1000`)
+
+## Install
+
+```bash
+cd ~/Development/quiz-buzz
+python3 -m venv .venv
+source .venv/bin/activate
+brew install hidapi          # once, system-wide
+pip install -r requirements.txt
+```
+
+## Run
+
+```bash
+source .venv/bin/activate
+python -m quiz_buzz
+```
+
+Useful flags:
+
+```bash
+python -m quiz_buzz --fullscreen
+python -m quiz_buzz --limit 10
+python -m quiz_buzz --questions data/questions.json
+python -m quiz_buzz --window 1600x900
+```
+
+## Button / answer mapping
+
+JSON `correct` is an index into `choices[4]`, matching Buzz colors:
+
+| Index | Color  | Buzz button |
+|------:|--------|-------------|
+| 0     | Blue   | Blue        |
+| 1     | Orange | Orange      |
+| 2     | Green  | Green       |
+| 3     | Yellow | Yellow      |
+
+**Red** is the buzzer only (lock-in), never an answer choice.
+
+Round flow:
+
+1. Question shown → anyone may press **Red** to buzz in  
+2. First buzz locks that player (their LED lights) → they press a color  
+3. Correct answer revealed → scores update → next question  
+4. End screen with rankings  
+
+Timeouts apply if nobody buzzes or the locked player never answers.
+
+## Keyboard fallback (no Buzz / testing)
+
+| Key | Action |
+|-----|--------|
+| Space / Enter | Start / restart (as P1 buzz) |
+| `1`–`4` | That player buzzes |
+| `B` `O` `G` `Y` | Blue / Orange / Green / Yellow answer |
+| Arrow keys | Left=Blue, Down=Orange, Right=Green, Up=Yellow |
+| `F` | Toggle fullscreen |
+| `Esc` / `Q` | Quit |
+
+## Questions pack
+
+Built-in pack: `data/questions.json`.
+
+Each entry:
+
+```json
+{
+  "question": "What is the capital of France?",
+  "choices": ["Paris", "Lyon", "Marseille", "Nice"],
+  "correct": 0
+}
+```
+
+Replace or point `--questions` at your own pack. Keep four choices; `correct` must be `0`–`3`.
+
+## macOS USB / HID notes
+
+- The wired Buzz hub enumerates as a single HID device with four logical handsets.
+- Input reports pack **20 button bits** (5 per controller) after two unused bytes. Bit order per handset: red, yellow, green, orange, blue.
+- LED output uses HID SetReport. On macOS with hidapi, the write buffer that works is **8 bytes**:  
+  `00 | led0 | led1 | led2 | led3 | 00 | 00 | 00`  
+  (report id `0` + 7-byte output payload; LEDs fade unless refreshed — QuizBuzz re-sends every ~15s.)
+- No special kext is required; IOHIDManager access via hidapi is enough.
+- If the device is unplugged, the lobby status shows disconnected and will retry open.
+
+## HID stack choice
+
+Custom driver in `quiz_buzz/buzz_hid.py` using **hidapi** (not a Windows-only Buzz library, not pywinusb). pyusb is optional and unused by default (no libusb backend required).
+
+## Repo / remote
+
+Local git repo. `gh` was not available on this Mac at bootstrap time — create the GitHub remote under the desired account when ready.
