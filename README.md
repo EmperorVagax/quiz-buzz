@@ -14,8 +14,15 @@ Local macOS quiz for up to four **PS3 Buzz!** controllers. One host screen (pyga
 cd ~/Development/quiz-buzz
 python3 -m venv .venv
 source .venv/bin/activate
-brew install hidapi          # once, system-wide
+# HID + pygame native deps (needed when pip builds pygame from source, e.g. Python 3.14)
+brew install hidapi sdl2 sdl2_ttf sdl2_image sdl2_mixer freetype
 pip install -r requirements.txt
+```
+
+If `pygame.font` is missing after install, rebuild pygame once SDL2_ttf is present:
+
+```bash
+pip install --force-reinstall --no-cache-dir pygame
 ```
 
 ## Run
@@ -99,4 +106,4 @@ Custom driver in `quiz_buzz/buzz_hid.py` using **hidapi** (not a Windows-only Bu
 
 ## Repo / remote
 
-Local git repo. `gh` was not available on this Mac at bootstrap time — create the GitHub remote under the desired account when ready.
+GitHub: [EmperorVagax/quiz-buzz](https://github.com/EmperorVagax/quiz-buzz)
