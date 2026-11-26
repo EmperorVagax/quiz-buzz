@@ -18,9 +18,15 @@ Input report (HID, no report ID in descriptor; hidapi may prepend 0x00):
 Per-controller bit order (USB Host Shield / Linux hid-sony):
   bit 0 red, 1 yellow, 2 green, 3 orange, 4 blue
 
-Output report (7 payload bytes; on macOS hidapi write needs leading report-id 0
-plus one trailing pad byte → 8 bytes total):
-  [0x00, led0, led1, led2, led3, 0x00, 0x00, 0x00]
+Output report (7 HID fields per Linux hid-sony / USB Host Shield):
+  [0x00, led0, led1, led2, led3, 0x00, 0x00]
+
+On macOS, hidapi strips a leading report-id byte when it is 0x00, so we write
+8 bytes to the device API:
+  [0x00, 0x00, led0, led1, led2, led3, 0x00, 0x00]
+  ^rid  ^pad  ^---- four handset LEDs ----^
+
+Writing without that padding byte shifts LEDs by one and leaves the 4th dark.
 """
 
 from __future__ import annotations
@@ -203,15 +209,16 @@ class BuzzDevice:
     def _write_leds(self) -> None:
         if self._dev is None:
             return
-        # macOS IOHIDDeviceSetReport wants 8 bytes (report id + 7-byte output).
+        # 7-byte Buzz output: [0x00, L0, L1, L2, L3, 0, 0].
+        # hidapi on macOS strips a leading report-id 0x00, so prepend one extra 0x00.
         report = bytes(
             [
-                0x00,
+                0x00,  # hidapi report id (stripped on macOS)
+                0x00,  # device output field 0 (padding)
                 0xFF if self._leds[0] else 0x00,
                 0xFF if self._leds[1] else 0x00,
                 0xFF if self._leds[2] else 0x00,
                 0xFF if self._leds[3] else 0x00,
-                0x00,
                 0x00,
                 0x00,
             ]

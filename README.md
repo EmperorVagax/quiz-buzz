@@ -94,9 +94,9 @@ Replace or point `--questions` at your own pack. Keep four choices; `correct` mu
 
 - The wired Buzz hub enumerates as a single HID device with four logical handsets.
 - Input reports pack **20 button bits** (5 per controller) after two unused bytes. Bit order per handset: red, yellow, green, orange, blue.
-- LED output uses HID SetReport. On macOS with hidapi, the write buffer that works is **8 bytes**:  
-  `00 | led0 | led1 | led2 | led3 | 00 | 00 | 00`  
-  (report id `0` + 7-byte output payload; LEDs fade unless refreshed — QuizBuzz re-sends every ~15s.)
+- LED output uses HID SetReport. The device wants 7 bytes `00 | led0..led3 | 00 | 00`. On macOS hidapi strips a leading report-id `00`, so the working write is **8 bytes**:  
+  `00 | 00 | led0 | led1 | led2 | led3 | 00 | 00`  
+  (Missing that padding byte shifts every LED by one and leaves the 4th stick dark.) LEDs fade unless refreshed — QuizBuzz re-sends every ~15s.
 - No special kext is required; IOHIDManager access via hidapi is enough.
 - If the device is unplugged, the lobby status shows disconnected and will retry open.
 
