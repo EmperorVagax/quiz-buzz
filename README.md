@@ -74,7 +74,7 @@ Call names: 10 fixed options (shuffled each match). Buzz sounds live in `data/bu
 | Correct Chime | `correct-chime.mp3` |
 | Uh-Oh | `uh-oh.mp3` |
 
-Call name **and** buzz sound are unique across players (browsing skips taken options). Choosing an answer plays that player’s buzz pack.
+Call name **and** buzz sound are unique across players (browsing skips taken options). Green/Yellow **previews** the pack while browsing; choosing an answer plays it again on vote.
 
 ## Keyboard fallback (no Buzz / testing)
 

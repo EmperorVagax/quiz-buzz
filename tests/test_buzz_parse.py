@@ -144,10 +144,23 @@ class GameTests(unittest.TestCase):
         g.begin_profile(seed=1)
         claimed = {g.profiles[i].buzz_sound_index for i in range(4)}
         self.assertEqual(claimed, {0, 1, 2, 3})
-        # Yellow browse with all sounds taken → stay put
+        # Yellow browse with all sounds taken → stay put, still preview
         before = g.profiles[0].buzz_sound_index
         g.handle_events([BuzzEvent(0, "answer", 3)], now)
         self.assertEqual(g.profiles[0].buzz_sound_index, before)
+        self.assertEqual(g.drain_sfx(), [g.profiles[0].buzz_pack().id])
+
+    def test_profile_buzz_browse_previews(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs)
+        now = 2.0
+        g.begin_join(now)
+        g.handle_events([BuzzEvent(0, "buzz"), BuzzEvent(1, "buzz")], now)
+        g.begin_profile(seed=7)
+        g.drain_sfx()
+        g.handle_events([BuzzEvent(0, "answer", 3)], now)  # yellow → next free sound
+        self.assertEqual(g.drain_sfx(), [g.profiles[0].buzz_pack().id])
+        self.assertNotEqual(g.profiles[0].buzz_sound_index, g.profiles[1].buzz_sound_index)
 
     def test_vote_queues_buzz_sfx(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]

@@ -37,13 +37,17 @@ class BuzzSfxPlayer:
             self._ready = False
         return self._ready
 
-    def play_id(self, sound_id: str) -> None:
+    def play_id(self, sound_id: str, *, cut_others: bool = True) -> None:
         if not self.ensure():
             return
         sound = self._loaded.get(sound_id)
         if sound is None:
             return
         try:
+            if cut_others:
+                # Keep browse previews snappy (don't stack overlapping packs).
+                for other in self._loaded.values():
+                    other.stop()  # type: ignore[attr-defined]
             sound.play()  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001
             print(f"[sfx] play failed: {exc}", file=sys.stderr)

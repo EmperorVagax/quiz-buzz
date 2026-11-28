@@ -359,20 +359,16 @@ class GameState:
                     n_names,
                     self.taken_call_name_indices(except_seat=seat),
                 )
-            elif e.answer == GREEN:
+            elif e.answer in (GREEN, YELLOW):
+                delta = -1 if e.answer == GREEN else 1
                 profile.buzz_sound_index = self._step_unique_index(
                     profile.buzz_sound_index,
-                    -1,
+                    delta,
                     n_sounds,
                     self.taken_buzz_indices(except_seat=seat),
                 )
-            elif e.answer == YELLOW:
-                profile.buzz_sound_index = self._step_unique_index(
-                    profile.buzz_sound_index,
-                    1,
-                    n_sounds,
-                    self.taken_buzz_indices(except_seat=seat),
-                )
+                # Audition the (possibly new) pack while browsing.
+                self.pending_sfx.append(profile.buzz_pack().id)
 
     def tick(self, now: float) -> None:
         if self.phase_deadline is None:
