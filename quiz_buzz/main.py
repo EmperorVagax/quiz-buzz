@@ -88,6 +88,7 @@ class HostApp:
         self._last_index: int | None = None
         self._last_result_id: int | None = None
         self._kb_player = 0  # keyboard vote target (0–3)
+        self._buzz_retry_at = 0.0
         self.running = True
         self.fullscreen = fullscreen
 
@@ -154,12 +155,17 @@ class HostApp:
         self._last_index = g.index
 
     def _poll_input(self) -> list[BuzzEvent]:
+        now = time.monotonic()
         if not self.buzz.connected:
-            if int(time.monotonic() * 2) % 4 == 0:
+            if now >= self._buzz_retry_at:
                 self.buzz.open()
+                self._buzz_retry_at = now + (0.5 if self.buzz.connected else 1.5)
+            return []
         return self.buzz.poll()
 
     def _sync_leds(self, now: float) -> None:
+        if not self.buzz.connected:
+            return
         self.buzz.set_leds(*self.game.led_states(now))
         if now >= self._led_refresh_at:
             self.buzz.refresh_leds()

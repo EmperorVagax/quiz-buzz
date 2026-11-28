@@ -227,23 +227,45 @@ class BuzzDevice:
             written = self._dev.write(report)
             if written < 0:
                 self.last_error = self._dev.error() or "LED write failed"
+                self._drop_device()
+        except (OSError, IOError, ValueError) as exc:
+            self.last_error = f"Buzz LED error: {exc}"
+            self._drop_device()
         except Exception as exc:  # noqa: BLE001
             self.last_error = str(exc)
 
     def poll(self) -> list[BuzzEvent]:
-        """Read pending HID reports and return edge events."""
+        """Read pending HID reports and return edge events.
+
+        USB unplug / IO errors mark the device disconnected so the host can reopen.
+        """
         if self._dev is None:
             return []
         events: list[BuzzEvent] = []
-        # Drain the queue so we don't lag
-        for _ in range(32):
-            data = self._dev.read(64)
-            if not data:
-                break
-            curr = parse_button_bits(data)
-            events.extend(edges_from_states(self._prev, curr))
-            self._prev = curr
+        try:
+            for _ in range(32):
+                data = self._dev.read(64)
+                if not data:
+                    break
+                curr = parse_button_bits(data)
+                events.extend(edges_from_states(self._prev, curr))
+                self._prev = curr
+        except (OSError, IOError, ValueError) as exc:
+            self.last_error = f"Buzz read error: {exc}"
+            self._drop_device()
         return events
+
+    def _drop_device(self) -> None:
+        """Release a broken handle without clearing last_error."""
+        dev = self._dev
+        self._dev = None
+        self.connected = False
+        self._prev = [ControllerState() for _ in range(4)]
+        if dev is not None:
+            try:
+                dev.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def snapshot(self) -> list[ControllerState]:
         return list(self._prev)
