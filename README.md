@@ -63,7 +63,7 @@ JSON `correct` is an index into `choices[4]`, matching Buzz colors:
 | Yellow | — | — | Next buzz sound | Yellow answer |
 | Red | Select | Join this stick | Ready / unlock | — |
 
-Flow: **Exit | Play** → **5s join** (red) → **profile setup** (split screen for 2–4 joiners: pick call name + buzz sound, then Ready) → **simultaneous vote** (15s) → reveal (+1 correct) → auto-next → final → red back to menu.
+Flow: **Exit | Play** → **5s join** (red) → **profile setup** (split screen for 2–4 joiners: pick call name + buzz sound, then Ready) → **simultaneous vote** (15s, with `data/music/running-out-of-time.mp3` under the question) → **casino spin** (~3s random answer flash) → reveal (+1 correct) → auto-next → final → red back to menu.
 
 Call names: 10 fixed options (shuffled each match). Buzz sounds live in `data/buzz_sounds/`:
 

@@ -12,6 +12,7 @@ import pygame
 from .buzz_hid import ANSWER_TO_COLOR, BuzzDevice, BuzzEvent, describe_connection
 from .game import MENU_LABELS, GameState, Phase
 from .questions import COLOR_ORDER, load_questions
+from .music import MusicPlayer
 from .sfx import BuzzSfxPlayer
 from .tts import DEFAULT_INSTRUCT, DEFAULT_MODEL, VoiceAnnouncer, question_speech
 
@@ -92,6 +93,8 @@ class HostApp:
         self.voice = voice or VoiceAnnouncer(enabled=False)
         self.sfx = BuzzSfxPlayer()
         self.sfx.ensure()
+        self.music = MusicPlayer()
+        self.music.ensure()
         self._led_refresh_at = 0.0
         self._last_phase: Phase | None = None
         self._last_index: int | None = None
@@ -102,6 +105,7 @@ class HostApp:
         self.fullscreen = fullscreen
 
     def close(self) -> None:
+        self.music.stop()
         self.voice.close()
         self.buzz.close()
         pygame.quit()
@@ -140,17 +144,24 @@ class HostApp:
         g = self.game
         if g.phase == Phase.JOIN and prev_phase != Phase.JOIN:
             self.voice.stop_playback()
+            self.music.stop()
 
         if g.phase == Phase.WAIT_VOTE and (prev_phase != Phase.WAIT_VOTE or prev_index != g.index):
             q = g.current
             if q is not None:
                 self.voice.speak(question_speech(g.question_number, q.question))
                 self._prefetch_question(g.index + 1)
+            self.music.play_loop()
+
+        if g.phase == Phase.SPIN and prev_phase != Phase.SPIN:
+            self.music.stop()
+            self.voice.stop_playback()
 
         if g.phase == Phase.REVEAL and g.last_result is not None:
             rid = id(g.last_result)
             if rid != self._last_result_id:
                 self._last_result_id = rid
+                self.music.stop()
                 self.voice.stop_playback()
                 if g.last_result.any_correct:
                     self.voice.speak_cue("correct")
@@ -160,7 +171,11 @@ class HostApp:
                     self.voice.speak_cue("wrong")
 
         if g.phase == Phase.FINAL and prev_phase != Phase.FINAL:
+            self.music.stop()
             self.voice.speak_cue("final")
+
+        if g.phase in (Phase.MENU, Phase.PROFILE) and prev_phase not in (Phase.MENU, Phase.PROFILE):
+            self.music.stop()
 
         self._last_phase = g.phase
         self._last_index = g.index
@@ -488,7 +503,7 @@ class HostApp:
         _blit_centered(self.screen, self.font_md, status, (w // 2, y + 20), COLORS["accent"])
 
         # Vote chips for participants only (never which color)
-        if g.phase in (Phase.WAIT_VOTE, Phase.REVEAL):
+        if g.phase in (Phase.WAIT_VOTE, Phase.SPIN, Phase.REVEAL):
             parts = g.participants() or list(range(4))
             chip_y = y + 56
             gap = 16
@@ -507,6 +522,8 @@ class HostApp:
                 short = nick if len(nick) <= 12 else nick[:11] + "…"
                 if g.phase == Phase.WAIT_VOTE:
                     label = f"{short} ✓" if voted else f"{short} …"
+                elif g.phase == Phase.SPIN:
+                    label = f"{short} ✓" if voted else short
                 elif correct:
                     label = f"{short} ✓"
                 elif voted:
@@ -530,21 +547,33 @@ class HostApp:
         fill = COLORS[color_name]
         border = (255, 255, 255)
         reveal = g.phase == Phase.REVEAL and g.last_result is not None and q is not None
+        spinning = g.phase == Phase.SPIN
 
         if reveal:
             if index == q.correct:
                 fill = COLORS["correct"]
             else:
                 fill = COLORS["dim"]
+        elif spinning:
+            if g.spin_highlight == index:
+                fill = COLORS[color_name]
+                border = (255, 255, 180)
+            else:
+                fill = COLORS["dim"]
+                border = (80, 80, 90)
 
+        border_w = 5 if spinning and g.spin_highlight == index else 3
         pygame.draw.rect(self.screen, fill, rect, border_radius=16)
-        pygame.draw.rect(self.screen, border, rect, width=3, border_radius=16)
+        pygame.draw.rect(self.screen, border, rect, width=border_w, border_radius=16)
         label = f"{color_name.upper()}  ·  {text}"
         img = self.font_md.render(label, True, COLORS["text"])
         self.screen.blit(img, img.get_rect(midleft=(rect.left + 28, rect.centery)))
 
         if reveal and index == q.correct:
             mark = self.font_sm.render("CORRECT", True, COLORS["text"])
+            self.screen.blit(mark, mark.get_rect(midright=(rect.right - 24, rect.centery)))
+        elif spinning and g.spin_highlight == index:
+            mark = self.font_sm.render("?", True, COLORS["text"])
             self.screen.blit(mark, mark.get_rect(midright=(rect.right - 24, rect.centery)))
 
     def _draw_controller_strip(self, w: int, y: int) -> None:

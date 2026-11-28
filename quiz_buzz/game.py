@@ -27,6 +27,7 @@ class Phase(Enum):
     JOIN = auto()
     PROFILE = auto()
     WAIT_VOTE = auto()
+    SPIN = auto()  # casino flash before locking the correct answer
     REVEAL = auto()
     FINAL = auto()
 
@@ -74,6 +75,7 @@ class GameState:
     max_seats: int = 4
     vote_timeout_s: float = 15.0
     join_timeout_s: float = 5.0
+    spin_seconds: float = 3.0
     reveal_seconds: float = 3.5
     points_correct: int = 1
 
@@ -90,6 +92,10 @@ class GameState:
     message: str = ""
     request_quit: bool = False
     pending_sfx: list[str] = field(default_factory=list)  # BuzzSound.id queue
+    spin_highlight: int | None = None
+    _spin_started_at: float | None = field(default=None, repr=False)
+    _next_spin_flip: float = field(default=0.0, repr=False)
+    _spin_rng: random.Random = field(default_factory=random.Random, repr=False)
 
     def __post_init__(self) -> None:
         n = self.max_seats
@@ -209,6 +215,8 @@ class GameState:
         self.last_result = None
         self.phase_deadline = None
         self.pending_sfx.clear()
+        self.spin_highlight = None
+        self._spin_started_at = None
         self.message = "Orange ←  → Blue · Red select"
 
     def begin_join(self, now: float) -> None:
@@ -263,6 +271,8 @@ class GameState:
         self.phase = Phase.WAIT_VOTE
         self.votes = [None] * self.max_seats
         self.last_result = None
+        self.spin_highlight = None
+        self._spin_started_at = None
         self.phase_deadline = now + self.vote_timeout_s
         n = self.participant_count()
         self.message = f"Vote! ({n} player{'s' if n != 1 else ''})"
@@ -371,6 +381,9 @@ class GameState:
                 self.pending_sfx.append(profile.buzz_pack().id)
 
     def tick(self, now: float) -> None:
+        if self.phase == Phase.SPIN:
+            self._tick_spin_flash(now)
+
         if self.phase_deadline is None:
             return
         if now < self.phase_deadline:
@@ -383,12 +396,18 @@ class GameState:
             else:
                 self.begin_profile()
         elif self.phase == Phase.WAIT_VOTE:
-            self._resolve_votes(now, timed_out=True)
+            self._begin_spin(now, timed_out=True)
+        elif self.phase == Phase.SPIN:
+            self._enter_reveal(now)
         elif self.phase == Phase.REVEAL:
             self.index += 1
             self._begin_question(now)
 
     def _resolve_votes(self, now: float, *, timed_out: bool) -> None:
+        """All answers in (or timeout) → casino spin, then reveal."""
+        self._begin_spin(now, timed_out=timed_out)
+
+    def _begin_spin(self, now: float, *, timed_out: bool) -> None:
         q = self.current
         correct_players: list[int] = []
         if q is not None:
@@ -403,13 +422,44 @@ class GameState:
             correct_players=correct_players,
             timed_out=timed_out,
         )
+        self.phase = Phase.SPIN
+        self._spin_started_at = now
+        self.phase_deadline = now + self.spin_seconds
+        self._spin_rng = random.Random(int(now * 1000) ^ self.index)
+        self.spin_highlight = self._spin_rng.randrange(4)
+        self._next_spin_flip = now
+        self._tick_spin_flash(now)
+        self.message = "And the answer is…"
+
+    def _tick_spin_flash(self, now: float) -> None:
+        if self.phase != Phase.SPIN or self._spin_started_at is None:
+            return
+        if now < self._next_spin_flip:
+            return
+        # Slow down as we approach the lock (casino wheel feel).
+        progress = min(1.0, (now - self._spin_started_at) / max(0.001, self.spin_seconds))
+        interval = 0.05 + progress * progress * 0.28
+        options = [0, 1, 2, 3]
+        if self.spin_highlight in options and len(options) > 1:
+            options = [i for i in options if i != self.spin_highlight]
+        self.spin_highlight = self._spin_rng.choice(options)
+        self._next_spin_flip = now + interval
+
+    def _enter_reveal(self, now: float) -> None:
+        q = self.current
+        if q is not None:
+            self.spin_highlight = q.correct
         self.phase = Phase.REVEAL
         self.phase_deadline = now + self.reveal_seconds
-        n = len(correct_players)
+        result = self.last_result
+        if result is None:
+            self.message = "Reveal"
+            return
+        n = len(result.correct_players)
         if n == 0:
-            self.message = "Time's up!" if timed_out and not self.last_result.any_votes else "No one correct"
+            self.message = "Time's up!" if result.timed_out and not result.any_votes else "No one correct"
         elif n == 1:
-            self.message = f"{self.display_name(correct_players[0])} correct!"
+            self.message = f"{self.display_name(result.correct_players[0])} correct!"
         else:
             self.message = f"{n} correct!"
 
@@ -450,6 +500,10 @@ class GameState:
                 else:
                     leds.append(blink_on)
             return (leds[0], leds[1], leds[2], leds[3])
+
+        if self.phase == Phase.SPIN:
+            # Chase lights while the board searches.
+            return tuple(blink_on for _ in range(self.max_seats))  # type: ignore[return-value]
 
         if self.phase == Phase.REVEAL and self.last_result is not None:
             correct = set(self.last_result.correct_players)

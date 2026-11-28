@@ -44,6 +44,15 @@ def _join_all(g: GameState, now: float, seats: list[int] | None = None) -> None:
         g.handle_events([BuzzEvent(i, "buzz")], now)  # Ready
 
 
+def _finish_spin(g: GameState, now: float) -> float:
+    """Advance past casino spin into REVEAL; returns new now."""
+    if g.phase != Phase.SPIN:
+        return now
+    later = now + g.spin_seconds + 0.01
+    g.tick(later)
+    return later
+
+
 class ParseTests(unittest.TestCase):
     def test_p1_red(self) -> None:
         states = parse_button_bits(_report(0b00001, 0, 0, 0))
@@ -182,7 +191,7 @@ class GameTests(unittest.TestCase):
 
     def test_all_vote_early_reveal(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:3]
-        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=0.01)
+        g = GameState(questions=qs, vote_timeout_s=15, spin_seconds=0.01, reveal_seconds=0.01)
         now = time.monotonic()
         _join_all(g, now)
         self.assertEqual(g.phase, Phase.WAIT_VOTE)
@@ -192,19 +201,24 @@ class GameTests(unittest.TestCase):
         g.handle_events([BuzzEvent(1, "answer", wrong)], now)
         g.handle_events([BuzzEvent(2, "answer", correct)], now)
         g.handle_events([BuzzEvent(3, "answer", wrong)], now)
-        self.assertEqual(g.phase, Phase.REVEAL)
+        self.assertEqual(g.phase, Phase.SPIN)
         self.assertEqual(sorted(g.last_result.correct_players), [0, 2])  # type: ignore[union-attr]
         self.assertEqual(g.scores, [1, 0, 1, 0])
+        now = _finish_spin(g, now)
+        self.assertEqual(g.phase, Phase.REVEAL)
+        self.assertEqual(g.spin_highlight, correct)
 
     def test_two_player_all_voted(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
-        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=0.01)
+        g = GameState(questions=qs, vote_timeout_s=15, spin_seconds=0.01, reveal_seconds=0.01)
         now = 5.0
         _join_all(g, now, seats=[1, 2])
         correct = g.current.correct  # type: ignore[union-attr]
         g.handle_events([BuzzEvent(1, "answer", correct)], now)
         self.assertEqual(g.phase, Phase.WAIT_VOTE)
         g.handle_events([BuzzEvent(2, "answer", correct)], now)
+        self.assertEqual(g.phase, Phase.SPIN)
+        _finish_spin(g, now)
         self.assertEqual(g.phase, Phase.REVEAL)
         # Non-participants cannot force wait
         self.assertEqual(g.scores[0], 0)
@@ -213,14 +227,36 @@ class GameTests(unittest.TestCase):
 
     def test_timeout_partial_votes(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
-        g = GameState(questions=qs, vote_timeout_s=1.0, reveal_seconds=0.01)
+        g = GameState(questions=qs, vote_timeout_s=1.0, spin_seconds=0.01, reveal_seconds=0.01)
         now = 10.0
         _join_all(g, now)
         correct = g.current.correct  # type: ignore[union-attr]
         g.handle_events([BuzzEvent(1, "answer", correct)], now)
         g.tick(now + 1.01)
+        self.assertEqual(g.phase, Phase.SPIN)
+        _finish_spin(g, now + 1.01)
         self.assertEqual(g.phase, Phase.REVEAL)
         self.assertEqual(g.scores[1], 1)
+
+    def test_casino_spin_cycles_highlight(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs, vote_timeout_s=15, spin_seconds=3.0, reveal_seconds=0.01)
+        now = 50.0
+        _join_all(g, now, seats=[0])
+        g.handle_events([BuzzEvent(0, "answer", 0)], now)
+        self.assertEqual(g.phase, Phase.SPIN)
+        seen: set[int] = set()
+        t = now
+        for _ in range(40):
+            t += 0.08
+            g.tick(t)
+            if g.spin_highlight is not None:
+                seen.add(g.spin_highlight)
+            if g.phase == Phase.REVEAL:
+                break
+        self.assertGreaterEqual(len(seen), 2)
+        self.assertEqual(g.phase, Phase.REVEAL)
+        self.assertEqual(g.spin_highlight, g.current.correct)  # type: ignore[union-attr]
 
     def test_led_blink_until_voted(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:2]
