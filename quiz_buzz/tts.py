@@ -30,9 +30,6 @@ DEFAULT_INSTRUCT = (
 # Short host cues — generated once and reused.
 CUE_TEXTS = {
     "buzz_in": "Buzz in!",
-    "correct": "Correct!",
-    "wrong": "Wrong!",
-    "times_up": "Time's up!",
     "final": "Final scores!",
     "welcome": "Welcome to Quiz Buzz. Press red on any controller to start.",
 }

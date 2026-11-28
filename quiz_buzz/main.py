@@ -151,7 +151,7 @@ class HostApp:
             if q is not None:
                 self.voice.speak(question_speech(g.question_number, q.question))
                 self._prefetch_question(g.index + 1)
-            self.music.play_loop()
+            self.music.play_loop(volume=0.16)
 
         if g.phase == Phase.SPIN and prev_phase != Phase.SPIN:
             self.music.stop()
@@ -163,12 +163,9 @@ class HostApp:
                 self._last_result_id = rid
                 self.music.stop()
                 self.voice.stop_playback()
-                if g.last_result.any_correct:
-                    self.voice.speak_cue("correct")
-                elif not g.last_result.any_votes:
-                    self.voice.speak_cue("times_up")
-                else:
-                    self.voice.speak_cue("wrong")
+                line = (g.reveal_line or g.message or "").strip()
+                if line:
+                    self.voice.speak(line)
 
         if g.phase == Phase.FINAL and prev_phase != Phase.FINAL:
             self.music.stop()

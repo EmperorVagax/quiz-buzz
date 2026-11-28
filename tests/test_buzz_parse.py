@@ -48,7 +48,7 @@ def _finish_spin(g: GameState, now: float) -> float:
     """Advance past casino spin into REVEAL; returns new now."""
     if g.phase != Phase.SPIN:
         return now
-    later = now + g.spin_seconds + 0.01
+    later = (g.phase_deadline or now) + 0.01
     g.tick(later)
     return later
 
@@ -245,18 +245,35 @@ class GameTests(unittest.TestCase):
         _join_all(g, now, seats=[0])
         g.handle_events([BuzzEvent(0, "answer", 0)], now)
         self.assertEqual(g.phase, Phase.SPIN)
+        self.assertGreaterEqual(len(g._spin_plan), 10)
+        # Early flips are quicker than late ones (fast → slow).
+        gaps = [g._spin_plan[i + 1][0] - g._spin_plan[i][0] for i in range(len(g._spin_plan) - 1)]
+        self.assertLess(gaps[0], gaps[-1])
+        self.assertEqual(g._spin_plan[-1][1], g.current.correct)  # type: ignore[union-attr]
         seen: set[int] = set()
         t = now
-        for _ in range(40):
-            t += 0.08
+        for _ in range(80):
+            t += 0.05
             g.tick(t)
             if g.spin_highlight is not None:
                 seen.add(g.spin_highlight)
             if g.phase == Phase.REVEAL:
                 break
-        self.assertGreaterEqual(len(seen), 2)
+        self.assertGreaterEqual(len(seen), 3)
         self.assertEqual(g.phase, Phase.REVEAL)
         self.assertEqual(g.spin_highlight, g.current.correct)  # type: ignore[union-attr]
+        self.assertTrue(g.reveal_line)
+
+    def test_reveal_banter_uses_names(self) -> None:
+        from quiz_buzz.banter import pick_reveal_line
+
+        line = pick_reveal_line(
+            correct_names=["Thunderclap"],
+            wrong_names=["Sir Buzzalot"],
+            timed_out_empty=False,
+            rng=__import__("random").Random(1),
+        )
+        self.assertTrue("Thunderclap" in line or "Sir Buzzalot" in line)
 
     def test_led_blink_until_voted(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:2]

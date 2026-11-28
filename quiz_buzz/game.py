@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Sequence
 
+from .banter import pick_reveal_line
 from .buzz_hid import BuzzEvent
 from .profiles import BUZZ_SOUNDS, CALL_NAMES, BuzzSound, shuffled_call_names
 from .questions import Question
@@ -93,8 +94,10 @@ class GameState:
     request_quit: bool = False
     pending_sfx: list[str] = field(default_factory=list)  # BuzzSound.id queue
     spin_highlight: int | None = None
+    reveal_line: str = ""
     _spin_started_at: float | None = field(default=None, repr=False)
-    _next_spin_flip: float = field(default=0.0, repr=False)
+    _spin_plan: list[tuple[float, int]] = field(default_factory=list, repr=False)
+    _spin_plan_index: int = field(default=0, repr=False)
     _spin_rng: random.Random = field(default_factory=random.Random, repr=False)
 
     def __post_init__(self) -> None:
@@ -216,7 +219,10 @@ class GameState:
         self.phase_deadline = None
         self.pending_sfx.clear()
         self.spin_highlight = None
+        self.reveal_line = ""
         self._spin_started_at = None
+        self._spin_plan = []
+        self._spin_plan_index = 0
         self.message = "Orange ←  → Blue · Red select"
 
     def begin_join(self, now: float) -> None:
@@ -273,6 +279,9 @@ class GameState:
         self.last_result = None
         self.spin_highlight = None
         self._spin_started_at = None
+        self._spin_plan = []
+        self._spin_plan_index = 0
+        self.reveal_line = ""
         self.phase_deadline = now + self.vote_timeout_s
         n = self.participant_count()
         self.message = f"Vote! ({n} player{'s' if n != 1 else ''})"
@@ -424,26 +433,63 @@ class GameState:
         )
         self.phase = Phase.SPIN
         self._spin_started_at = now
-        self.phase_deadline = now + self.spin_seconds
         self._spin_rng = random.Random(int(now * 1000) ^ self.index)
-        self.spin_highlight = self._spin_rng.randrange(4)
-        self._next_spin_flip = now
+        target = q.correct if q is not None else 0
+        self._spin_plan = self._build_spin_plan(now, target)
+        self._spin_plan_index = 0
+        self.spin_highlight = self._spin_plan[0][1] if self._spin_plan else target
+        # Hold on the final tile a beat after the last flip.
+        last_t = self._spin_plan[-1][0] if self._spin_plan else now
+        self.phase_deadline = max(now + self.spin_seconds, last_t + 0.35)
         self._tick_spin_flash(now)
         self.message = "And the answer is…"
 
+    def _build_spin_plan(self, now: float, correct: int) -> list[tuple[float, int]]:
+        """Fast scramble → decelerate → settle on `correct`."""
+        # More steps = faster early scramble; ease-out intervals stretch the finish.
+        n_steps = max(18, int(self.spin_seconds * 12))
+        seq: list[int] = []
+        cur = self._spin_rng.randrange(4)
+        for i in range(n_steps - 1):
+            progress = i / max(1, n_steps - 2)
+            options = [x for x in range(4) if x != cur]
+            # Keep the true answer rare until the final stretch.
+            if progress < 0.72:
+                options = [x for x in options if x != correct] or options
+            elif progress > 0.88 and correct in options and self._spin_rng.random() < 0.55:
+                cur = correct
+                seq.append(cur)
+                continue
+            cur = self._spin_rng.choice(options)
+            seq.append(cur)
+        if not seq or seq[-1] == correct:
+            # Approach from a neighbor so the last tick feels like a land.
+            seq.append((correct + self._spin_rng.choice((1, 2, 3))) % 4)
+        seq.append(correct)
+
+        # Ease-out intervals: whip fast, then crawl onto the answer.
+        raw_gaps = []
+        for i in range(len(seq)):
+            p = i / max(1, len(seq) - 1)
+            raw_gaps.append(0.035 + 0.38 * (p**2.4))
+        raw_total = sum(raw_gaps)
+        scale = self.spin_seconds / max(0.001, raw_total)
+        plan: list[tuple[float, int]] = []
+        t = now
+        for idx, gap in zip(seq, raw_gaps):
+            plan.append((t, idx))
+            t += gap * scale
+        return plan
+
     def _tick_spin_flash(self, now: float) -> None:
-        if self.phase != Phase.SPIN or self._spin_started_at is None:
+        if self.phase != Phase.SPIN or not self._spin_plan:
             return
-        if now < self._next_spin_flip:
-            return
-        # Slow down as we approach the lock (casino wheel feel).
-        progress = min(1.0, (now - self._spin_started_at) / max(0.001, self.spin_seconds))
-        interval = 0.05 + progress * progress * 0.28
-        options = [0, 1, 2, 3]
-        if self.spin_highlight in options and len(options) > 1:
-            options = [i for i in options if i != self.spin_highlight]
-        self.spin_highlight = self._spin_rng.choice(options)
-        self._next_spin_flip = now + interval
+        while (
+            self._spin_plan_index + 1 < len(self._spin_plan)
+            and now >= self._spin_plan[self._spin_plan_index + 1][0]
+        ):
+            self._spin_plan_index += 1
+        self.spin_highlight = self._spin_plan[self._spin_plan_index][1]
 
     def _enter_reveal(self, now: float) -> None:
         q = self.current
@@ -453,15 +499,24 @@ class GameState:
         self.phase_deadline = now + self.reveal_seconds
         result = self.last_result
         if result is None:
-            self.message = "Reveal"
+            self.reveal_line = "Reveal"
+            self.message = self.reveal_line
             return
-        n = len(result.correct_players)
-        if n == 0:
-            self.message = "Time's up!" if result.timed_out and not result.any_votes else "No one correct"
-        elif n == 1:
-            self.message = f"{self.display_name(result.correct_players[0])} correct!"
-        else:
-            self.message = f"{n} correct!"
+
+        correct_names = [self.display_name(i) for i in result.correct_players]
+        wrong_names = [
+            self.display_name(i)
+            for i in self.participants()
+            if i not in result.correct_players and result.votes[i] is not None
+        ]
+        timed_out_empty = bool(result.timed_out and not result.any_votes)
+        self.reveal_line = pick_reveal_line(
+            correct_names=correct_names,
+            wrong_names=wrong_names,
+            timed_out_empty=timed_out_empty,
+            rng=self._spin_rng,
+        )
+        self.message = self.reveal_line
 
     def time_left(self, now: float) -> float | None:
         if self.phase_deadline is None:

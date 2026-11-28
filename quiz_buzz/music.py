@@ -35,7 +35,7 @@ class MusicPlayer:
             self._ready = False
         return self._ready
 
-    def play_loop(self, filename: str = RUNNING_OUT_OF_TIME, *, volume: float = 0.45) -> None:
+    def play_loop(self, filename: str = RUNNING_OUT_OF_TIME, *, volume: float = 0.16) -> None:
         if not self.ensure():
             return
         path = self.music_dir / filename
