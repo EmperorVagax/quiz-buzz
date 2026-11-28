@@ -53,26 +53,29 @@ JSON `correct` is an index into `choices[4]`, matching Buzz colors:
 | 2     | Green  | Green       |
 | 3     | Yellow | Yellow      |
 
-**Menu / join / vote**
+**Menu / join / profile / vote**
 
-| Control | Menu | Join | In-game |
-|---------|------|------|---------|
-| Orange | ← left | — | Orange answer |
-| Blue | → right | — | Blue answer |
-| Red | Select | Join this stick | — |
-| Green / Yellow | — | — | Answers |
+| Control | Menu | Join | Profile (per stick) | In-game |
+|---------|------|------|---------------------|---------|
+| Orange | ← left | — | Previous call name | Orange answer |
+| Blue | → right | — | Next call name | Blue answer |
+| Green | — | — | Previous buzz sound | Green answer |
+| Yellow | — | — | Next buzz sound | Yellow answer |
+| Red | Select | Join this stick | Ready / unlock | — |
 
-Flow (current): **Exit | Play** on any stick → **5s join** (red) → **simultaneous vote** among joiners (15s) → reveal (+1 correct) → auto-next → final → red back to menu.
+Flow: **Exit | Play** → **5s join** (red) → **profile setup** (split screen for 2–4 joiners: pick call name + buzz sound, then Ready) → **simultaneous vote** (15s) → reveal (+1 correct) → auto-next → final → red back to menu.
+
+Call names: 10 fixed options (shuffled each match). Buzz sounds: **Silent** only for now.
 
 ## Keyboard fallback (no Buzz / testing)
 
 | Key | Action |
 |-----|--------|
-| `←` / `O` | Menu left (Exit) |
-| `→` / `B` | Menu right (Play) |
-| Space / Enter | Select / join as P1 |
-| `1`–`4` | Join that seat (join screen) or pick vote player |
-| `G` `Y` | Green / Yellow vote |
+| `←` / `O` | Menu left / previous call name |
+| `→` / `B` | Menu right / next call name |
+| Space / Enter | Select / Ready (active seat) |
+| `1`–`4` | Join that seat, or select keyboard seat for profile/vote |
+| `G` `Y` | Buzz sound browse (profile) or Green / Yellow vote |
 | `F` | Toggle fullscreen |
 | `Esc` / `Q` | Quit |
 

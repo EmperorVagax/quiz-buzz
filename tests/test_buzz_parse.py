@@ -34,11 +34,14 @@ def _report(*controller_bits: int, with_id: bool = True) -> bytes:
 
 
 def _join_all(g: GameState, now: float, seats: list[int] | None = None) -> None:
+    """Join seats, complete profile Ready for each, land on WAIT_VOTE."""
     seats = seats if seats is not None else [0, 1, 2, 3]
     g.begin_join(now)
     for i in seats:
         g.handle_events([BuzzEvent(i, "buzz")], now)
-    g.start_match(now)
+    g.begin_profile(seed=0)
+    for i in seats:
+        g.handle_events([BuzzEvent(i, "buzz")], now)  # Ready
 
 
 class ParseTests(unittest.TestCase):
@@ -88,8 +91,43 @@ class GameTests(unittest.TestCase):
         g.handle_events([BuzzEvent(0, "buzz"), BuzzEvent(3, "buzz")], now)
         self.assertEqual(g.participant_count(), 2)
         g.tick(now + 5.01)
-        self.assertEqual(g.phase, Phase.WAIT_VOTE)
+        self.assertEqual(g.phase, Phase.PROFILE)
         self.assertEqual(g.participants(), [0, 3])
+
+    def test_profile_setup_then_match(self) -> None:
+        from quiz_buzz.profiles import BUZZ_SOUNDS, CALL_NAMES
+
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=0.01)
+        now = 20.0
+        g.begin_join(now)
+        g.handle_events([BuzzEvent(0, "buzz"), BuzzEvent(1, "buzz")], now)
+        g.begin_profile(seed=42)
+        self.assertEqual(g.phase, Phase.PROFILE)
+        self.assertEqual(len(g.call_name_choices), len(CALL_NAMES))
+        self.assertEqual(set(g.call_name_choices), set(CALL_NAMES))
+
+        # P1 browse call names with blue
+        before = g.profiles[0].call_name_index
+        g.handle_events([BuzzEvent(0, "answer", 0)], now)  # blue → next
+        self.assertEqual(g.profiles[0].call_name_index, (before + 1) % len(CALL_NAMES))
+        self.assertEqual(g.profiles[0].buzz_sound(), BUZZ_SOUNDS[0])
+
+        # Non-participant ignored
+        g.handle_events([BuzzEvent(2, "buzz")], now)
+        self.assertFalse(g.profiles[2].ready)
+
+        g.handle_events([BuzzEvent(0, "buzz")], now)  # P1 Ready
+        self.assertTrue(g.profiles[0].ready)
+        self.assertEqual(g.phase, Phase.PROFILE)
+        # Locked while ready — blue should not change name
+        locked = g.profiles[0].call_name_index
+        g.handle_events([BuzzEvent(0, "answer", 0)], now)
+        self.assertEqual(g.profiles[0].call_name_index, locked)
+
+        g.handle_events([BuzzEvent(1, "buzz")], now)  # P2 Ready → start match
+        self.assertEqual(g.phase, Phase.WAIT_VOTE)
+        self.assertEqual(g.display_name(0), g.call_name_choices[g.profiles[0].call_name_index])
 
     def test_join_nobody_returns_menu(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]

@@ -1,17 +1,21 @@
-"""QuizBuzz round state machine — menu, join, then simultaneous vote."""
+"""QuizBuzz round state machine — menu, join, profile, then simultaneous vote."""
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Sequence
 
 from .buzz_hid import BuzzEvent
+from .profiles import BUZZ_SOUNDS, CALL_NAMES, shuffled_call_names
 from .questions import Question
 
-# Answer color indices (also used for menu nav)
-BLUE = 0  # menu: right
-ORANGE = 1  # menu: left
+# Answer color indices (also used for menu nav + profile browsing)
+BLUE = 0  # menu: right · profile: next call name
+ORANGE = 1  # menu: left · profile: previous call name
+GREEN = 2  # profile: previous buzz sound
+YELLOW = 3  # profile: next buzz sound
 
 MENU_EXIT = 0
 MENU_PLAY = 1
@@ -21,9 +25,27 @@ MENU_LABELS = ("Exit", "Play")
 class Phase(Enum):
     MENU = auto()
     JOIN = auto()
+    PROFILE = auto()
     WAIT_VOTE = auto()
     REVEAL = auto()
     FINAL = auto()
+
+
+@dataclass
+class PlayerProfile:
+    """Per-seat customization chosen on the split profile screen."""
+
+    call_name_index: int = 0
+    buzz_sound_index: int = 0
+    ready: bool = False
+
+    def call_name(self, names: Sequence[str]) -> str:
+        if not names:
+            return "Player"
+        return names[self.call_name_index % len(names)]
+
+    def buzz_sound(self) -> str:
+        return BUZZ_SOUNDS[self.buzz_sound_index % len(BUZZ_SOUNDS)]
 
 
 @dataclass
@@ -57,6 +79,8 @@ class GameState:
     scores: list[int] = field(default_factory=list)
     votes: list[int | None] = field(default_factory=list)
     joined: list[bool] = field(default_factory=list)
+    profiles: list[PlayerProfile] = field(default_factory=list)
+    call_name_choices: list[str] = field(default_factory=list)
     menu_index: int = MENU_PLAY
     last_result: RoundResult | None = None
     phase_deadline: float | None = None
@@ -71,6 +95,10 @@ class GameState:
             self.votes = [None] * n
         if not self.joined:
             self.joined = [False] * n
+        if not self.profiles:
+            self.profiles = [PlayerProfile() for _ in range(n)]
+        if not self.call_name_choices:
+            self.call_name_choices = list(CALL_NAMES)
         self.message = "Orange ←  → Blue · Red select"
 
     # --- participants -------------------------------------------------
@@ -83,6 +111,23 @@ class GameState:
 
     def participant_count(self) -> int:
         return sum(1 for j in self.joined if j)
+
+    def display_name(self, player: int) -> str:
+        if not (0 <= player < self.max_seats):
+            return f"P{player + 1}"
+        if self.is_joined(player) and self.call_name_choices:
+            return self.profiles[player].call_name(self.call_name_choices)
+        return f"P{player + 1}"
+
+    def is_ready(self, player: int) -> bool:
+        return self.is_joined(player) and self.profiles[player].ready
+
+    def all_ready(self) -> bool:
+        parts = self.participants()
+        return bool(parts) and all(self.profiles[i].ready for i in parts)
+
+    def ready_count(self) -> int:
+        return sum(1 for i in self.participants() if self.profiles[i].ready)
 
     # --- questions / scores -------------------------------------------
 
@@ -117,6 +162,8 @@ class GameState:
         self.menu_index = MENU_PLAY
         self.joined = [False] * self.max_seats
         self.votes = [None] * self.max_seats
+        self.profiles = [PlayerProfile() for _ in range(self.max_seats)]
+        self.call_name_choices = list(CALL_NAMES)
         self.last_result = None
         self.phase_deadline = None
         self.message = "Orange ←  → Blue · Red select"
@@ -125,9 +172,33 @@ class GameState:
         self.phase = Phase.JOIN
         self.joined = [False] * self.max_seats
         self.votes = [None] * self.max_seats
+        self.profiles = [PlayerProfile() for _ in range(self.max_seats)]
         self.last_result = None
         self.phase_deadline = now + self.join_timeout_s
         self.message = "Press RED to join!"
+
+    def begin_profile(self, *, seed: int | None = None) -> None:
+        """Split-screen setup after join — each participant picks call name + buzz sound."""
+        if self.participant_count() == 0:
+            self.enter_menu()
+            return
+        self.phase = Phase.PROFILE
+        self.phase_deadline = None
+        self.call_name_choices = shuffled_call_names(
+            rng=random.Random(seed) if seed is not None else None
+        )
+        n_names = len(self.call_name_choices)
+        for i in range(self.max_seats):
+            if self.joined[i]:
+                # Stagger defaults so two joiners don't start on the same name.
+                self.profiles[i] = PlayerProfile(
+                    call_name_index=i % n_names,
+                    buzz_sound_index=0,
+                    ready=False,
+                )
+            else:
+                self.profiles[i] = PlayerProfile()
+        self.message = "Orange/Blue call name · Green/Yellow sound · Red Ready"
 
     def start_match(self, now: float) -> None:
         """Begin a match with whoever is in `joined` (at least one)."""
@@ -167,6 +238,10 @@ class GameState:
                     self.message = f"Joined {self.participant_count()}/{self.max_seats}"
             return
 
+        if self.phase == Phase.PROFILE:
+            self._handle_profile(events, now)
+            return
+
         if self.phase == Phase.FINAL:
             if any(e.kind == "buzz" for e in events):
                 self.enter_menu()
@@ -203,6 +278,38 @@ class GameState:
                 elif self.menu_index == MENU_PLAY:
                     self.begin_join(now)
 
+    def _handle_profile(self, events: Sequence[BuzzEvent], now: float) -> None:
+        names = self.call_name_choices or list(CALL_NAMES)
+        n_names = len(names)
+        n_sounds = len(BUZZ_SOUNDS)
+        for e in events:
+            seat = e.controller
+            if not self.is_joined(seat):
+                continue
+            profile = self.profiles[seat]
+
+            if e.kind == "buzz":
+                profile.ready = not profile.ready
+                self.message = f"Ready {self.ready_count()}/{self.participant_count()}"
+                if self.all_ready():
+                    self.start_match(now)
+                continue
+
+            if profile.ready:
+                # Locked until they un-ready with red.
+                continue
+            if e.kind != "answer" or e.answer is None:
+                continue
+
+            if e.answer == ORANGE:
+                profile.call_name_index = (profile.call_name_index - 1) % n_names
+            elif e.answer == BLUE:
+                profile.call_name_index = (profile.call_name_index + 1) % n_names
+            elif e.answer == GREEN:
+                profile.buzz_sound_index = (profile.buzz_sound_index - 1) % n_sounds
+            elif e.answer == YELLOW:
+                profile.buzz_sound_index = (profile.buzz_sound_index + 1) % n_sounds
+
     def tick(self, now: float) -> None:
         if self.phase_deadline is None:
             return
@@ -214,7 +321,7 @@ class GameState:
                 self.enter_menu()
                 self.message = "Nobody joined"
             else:
-                self.start_match(now)
+                self.begin_profile()
         elif self.phase == Phase.WAIT_VOTE:
             self._resolve_votes(now, timed_out=True)
         elif self.phase == Phase.REVEAL:
@@ -242,7 +349,7 @@ class GameState:
         if n == 0:
             self.message = "Time's up!" if timed_out and not self.last_result.any_votes else "No one correct"
         elif n == 1:
-            self.message = f"P{correct_players[0] + 1} correct!"
+            self.message = f"{self.display_name(correct_players[0])} correct!"
         else:
             self.message = f"{n} correct!"
 
@@ -261,6 +368,17 @@ class GameState:
             return tuple(
                 True if self.joined[i] else blink_on for i in range(self.max_seats)
             )  # type: ignore[return-value]
+
+        if self.phase == Phase.PROFILE:
+            leds = []
+            for i in range(self.max_seats):
+                if not self.joined[i]:
+                    leds.append(False)
+                elif self.profiles[i].ready:
+                    leds.append(True)
+                else:
+                    leds.append(blink_on)
+            return (leds[0], leds[1], leds[2], leds[3])
 
         if self.phase == Phase.WAIT_VOTE:
             leds = []

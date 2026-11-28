@@ -31,6 +31,12 @@ COLORS = {
 }
 
 PLAYER_NAMES = ("P1", "P2", "P3", "P4")
+SEAT_ACCENTS = (
+    (255, 70, 70),  # P1 red-ish
+    (40, 110, 230),  # P2 blue
+    (40, 170, 80),  # P3 green
+    (230, 200, 40),  # P4 yellow
+)
 
 
 def _wrap(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
@@ -194,16 +200,18 @@ class HostApp:
         synthetic: list[BuzzEvent] = []
         phase = self.game.phase
         if key in (pygame.K_SPACE, pygame.K_RETURN):
-            synthetic.append(BuzzEvent(0, "buzz"))
+            # Space/Enter = red for selected keyboard seat (profile Ready / menu / join)
+            seat = self._kb_player if phase in (Phase.JOIN, Phase.PROFILE, Phase.WAIT_VOTE) else 0
+            synthetic.append(BuzzEvent(seat, "buzz"))
         elif key == pygame.K_LEFT or key == pygame.K_o:
             if phase == Phase.MENU:
                 synthetic.append(BuzzEvent(0, "answer", 1))  # orange = left
-            elif phase == Phase.WAIT_VOTE:
+            elif phase in (Phase.PROFILE, Phase.WAIT_VOTE):
                 synthetic.append(BuzzEvent(self._kb_player, "answer", 1))
         elif key == pygame.K_RIGHT or key == pygame.K_b:
             if phase == Phase.MENU:
                 synthetic.append(BuzzEvent(0, "answer", 0))  # blue = right
-            elif phase == Phase.WAIT_VOTE:
+            elif phase in (Phase.PROFILE, Phase.WAIT_VOTE):
                 synthetic.append(BuzzEvent(self._kb_player, "answer", 0))
         elif key == pygame.K_1:
             self._kb_player = 0
@@ -228,7 +236,7 @@ class HostApp:
                 pygame.K_DOWN: 1,
                 pygame.K_UP: 3,
             }
-            if key in mapping and phase == Phase.WAIT_VOTE:
+            if key in mapping and phase in (Phase.PROFILE, Phase.WAIT_VOTE):
                 synthetic.append(BuzzEvent(self._kb_player, "answer", mapping[key]))
         if synthetic:
             self.game.handle_events(synthetic, now)
@@ -243,6 +251,8 @@ class HostApp:
             self._draw_menu(w, h)
         elif phase == Phase.JOIN:
             self._draw_join(w, h, now)
+        elif phase == Phase.PROFILE:
+            self._draw_profile(w, h)
         elif phase == Phase.FINAL:
             self._draw_final(w, h)
         else:
@@ -261,12 +271,17 @@ class HostApp:
         x = w - 40
         for i in range(3, -1, -1):
             active = self.game.is_joined(i) or self.game.phase in (Phase.MENU, Phase.JOIN)
-            label = f"{PLAYER_NAMES[i]} {self.game.scores[i]}"
+            name = self.game.display_name(i) if self.game.is_joined(i) else PLAYER_NAMES[i]
+            # Keep header compact — truncate long call names
+            short = name if len(name) <= 14 else name[:13] + "…"
+            label = f"{short} {self.game.scores[i]}"
             img = self.font_sm.render(label, True, COLORS["text"] if active else COLORS["dim"])
             x -= img.get_width()
             self.screen.blit(img, (x, 36))
             dot = COLORS["dim"]
             if self.game.phase == Phase.JOIN and self.game.is_joined(i):
+                dot = COLORS["correct"]
+            elif self.game.phase == Phase.PROFILE and self.game.is_ready(i):
                 dot = COLORS["correct"]
             elif self.game.phase == Phase.WAIT_VOTE and self.game.has_voted(i):
                 dot = COLORS["correct"]
@@ -328,6 +343,103 @@ class HostApp:
             label = f"{PLAYER_NAMES[i]} ✓" if joined else f"{PLAYER_NAMES[i]} …"
             _blit_centered(self.screen, self.font_md, label, rect.center, COLORS["text"])
 
+    def _profile_layout(self, count: int, w: int, h: int) -> list[pygame.Rect]:
+        """Return panel rects for 1–4 participants (split screen)."""
+        margin_x, margin_top, margin_bottom, gap = 28, 130, 56, 16
+        area = pygame.Rect(margin_x, margin_top, w - 2 * margin_x, h - margin_top - margin_bottom)
+        rects: list[pygame.Rect] = []
+        if count <= 1:
+            rects.append(area)
+        elif count == 2:
+            pw = (area.width - gap) // 2
+            rects.append(pygame.Rect(area.x, area.y, pw, area.height))
+            rects.append(pygame.Rect(area.x + pw + gap, area.y, pw, area.height))
+        elif count == 3:
+            pw = (area.width - 2 * gap) // 3
+            for i in range(3):
+                rects.append(pygame.Rect(area.x + i * (pw + gap), area.y, pw, area.height))
+        else:
+            pw = (area.width - gap) // 2
+            ph = (area.height - gap) // 2
+            for row in range(2):
+                for col in range(2):
+                    rects.append(
+                        pygame.Rect(
+                            area.x + col * (pw + gap),
+                            area.y + row * (ph + gap),
+                            pw,
+                            ph,
+                        )
+                    )
+        return rects
+
+    def _draw_profile(self, w: int, h: int) -> None:
+        g = self.game
+        parts = g.participants()
+        _blit_centered(
+            self.screen,
+            self.font_md,
+            f"Customize  ·  Ready {g.ready_count()}/{g.participant_count()}",
+            (w // 2, 118),
+            COLORS["muted"],
+        )
+        layout = self._profile_layout(len(parts), w, h)
+        for slot, seat in enumerate(parts):
+            self._draw_profile_panel(layout[slot], seat)
+
+    def _draw_profile_panel(self, rect: pygame.Rect, seat: int) -> None:
+        g = self.game
+        profile = g.profiles[seat]
+        accent = SEAT_ACCENTS[seat]
+        pygame.draw.rect(self.screen, COLORS["panel"], rect, border_radius=18)
+        pygame.draw.rect(self.screen, accent, rect, width=4 if not profile.ready else 6, border_radius=18)
+
+        pad = 18
+        cx = rect.centerx
+        y = rect.top + pad
+
+        seat_label = self.font_sm.render(PLAYER_NAMES[seat], True, accent)
+        self.screen.blit(seat_label, seat_label.get_rect(midtop=(cx, y)))
+        y += 28
+
+        call = profile.call_name(g.call_name_choices)
+        name_font = self.font_lg if rect.height > 280 else self.font_md
+        # Shrink long names to fit panel
+        max_w = rect.width - 2 * pad
+        while name_font.size(call)[0] > max_w and name_font.get_height() > 18:
+            name_font = pygame.font.SysFont("Avenir Next", max(18, name_font.get_height() - 4), bold=True)
+        _blit_centered(self.screen, name_font, call, (cx, y + name_font.get_height() // 2 + 4), COLORS["text"])
+        y += name_font.get_height() + 18
+
+        hint = self.font_tiny.render("Orange ← call name → Blue", True, COLORS["muted"])
+        self.screen.blit(hint, hint.get_rect(midtop=(cx, y)))
+        y += 28
+
+        sound = profile.buzz_sound()
+        sound_rect = pygame.Rect(0, 0, min(rect.width - 2 * pad, 220), 40)
+        sound_rect.midtop = (cx, y)
+        pygame.draw.rect(self.screen, COLORS["dim"], sound_rect, border_radius=10)
+        _blit_centered(self.screen, self.font_sm, f"Buzz · {sound}", sound_rect.center, COLORS["text"])
+        y = sound_rect.bottom + 8
+        sound_hint = self.font_tiny.render("Green / Yellow · sound", True, COLORS["muted"])
+        self.screen.blit(sound_hint, sound_hint.get_rect(midtop=(cx, y)))
+        y += 30
+
+        # Ready button anchored near bottom of panel
+        ready_h = 52
+        ready_w = min(rect.width - 2 * pad, 240)
+        ready_rect = pygame.Rect(0, 0, ready_w, ready_h)
+        ready_rect.midbottom = (cx, rect.bottom - pad)
+        fill = COLORS["correct"] if profile.ready else COLORS["accent"]
+        pygame.draw.rect(self.screen, fill, ready_rect, border_radius=14)
+        pygame.draw.rect(self.screen, (255, 255, 255), ready_rect, width=2, border_radius=14)
+        label = "READY ✓" if profile.ready else "Ready  ·  Red"
+        _blit_centered(self.screen, self.font_md, label, ready_rect.center, COLORS["text"])
+
+        if profile.ready:
+            lock = self.font_tiny.render("Red to unlock", True, COLORS["muted"])
+            self.screen.blit(lock, lock.get_rect(midbottom=(cx, ready_rect.top - 6)))
+
     def _draw_final(self, w: int, h: int) -> None:
         _blit_centered(self.screen, self.font_xl, "Final scores", (w // 2, 160), COLORS["text"])
         ranked = [i for i in sorted(range(4), key=lambda i: self.game.scores[i], reverse=True) if self.game.is_joined(i)]
@@ -335,7 +447,7 @@ class HostApp:
             ranked = list(range(4))
         y = 260
         for place, i in enumerate(ranked, start=1):
-            text = f"{place}. {PLAYER_NAMES[i]}  —  {self.game.scores[i]}"
+            text = f"{place}. {self.game.display_name(i)}  —  {self.game.scores[i]}"
             color = COLORS["accent"] if place == 1 else COLORS["text"]
             _blit_centered(self.screen, self.font_lg, text, (w // 2, y), color)
             y += 70
@@ -386,14 +498,16 @@ class HostApp:
                 correct = g.phase == Phase.REVEAL and g.last_result and i in g.last_result.correct_players
                 fill = COLORS["correct"] if correct else (COLORS["panel"] if voted else COLORS["dim"])
                 pygame.draw.rect(self.screen, fill, rect, border_radius=10)
+                nick = g.display_name(i)
+                short = nick if len(nick) <= 12 else nick[:11] + "…"
                 if g.phase == Phase.WAIT_VOTE:
-                    label = f"{PLAYER_NAMES[i]} ✓" if voted else f"{PLAYER_NAMES[i]} …"
+                    label = f"{short} ✓" if voted else f"{short} …"
                 elif correct:
-                    label = f"{PLAYER_NAMES[i]} ✓"
+                    label = f"{short} ✓"
                 elif voted:
-                    label = f"{PLAYER_NAMES[i]} ✗"
+                    label = f"{short} ✗"
                 else:
-                    label = PLAYER_NAMES[i]
+                    label = short
                 _blit_centered(self.screen, self.font_sm, label, rect.center, COLORS["text"])
 
         # Answer tiles
@@ -445,10 +559,10 @@ class HostApp:
                 pygame.draw.rect(self.screen, COLORS["correct"], rect, width=3, border_radius=12)
 
     def _draw_footer(self, w: int, h: int) -> None:
-        tip = "Esc quit · F fullscreen · Menu: ←/O →/B · Red/Space select · Join: 1–4"
+        tip = "Esc quit · F fullscreen · Join: 1–4 · Profile: 1–4 seat · ←/→ name · G/Y sound · Space Ready"
         img = self.font_tiny.render(tip, True, COLORS["muted"])
         self.screen.blit(img, (40, h - 28))
-        mapping = "Orange← Blue→ · Red select/join · colors vote"
+        mapping = "Orange/Blue name · Green/Yellow sound · Red Ready"
         img2 = self.font_tiny.render(mapping, True, COLORS["muted"])
         self.screen.blit(img2, (w - img2.get_width() - 40, h - 28))
 
@@ -494,7 +608,10 @@ def main(argv: list[str] | None = None) -> int:
         voice=voice,
     )
     print(describe_connection())
-    print("Menu: orange← blue→ red=select · Join: red within 5s · Vote: colors (15s)")
+    print(
+        "Menu: orange← blue→ red=select · Join: red within 5s · "
+        "Profile: orange/blue name, green/yellow sound, red Ready · Vote: colors (15s)"
+    )
     try:
         app.run()
     except KeyboardInterrupt:
