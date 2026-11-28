@@ -8,7 +8,7 @@ from enum import Enum, auto
 from typing import Sequence
 
 from .buzz_hid import BuzzEvent
-from .profiles import BUZZ_SOUNDS, CALL_NAMES, shuffled_call_names
+from .profiles import BUZZ_SOUNDS, CALL_NAMES, BuzzSound, shuffled_call_names
 from .questions import Question
 
 # Answer color indices (also used for menu nav + profile browsing)
@@ -44,8 +44,11 @@ class PlayerProfile:
             return "Player"
         return names[self.call_name_index % len(names)]
 
-    def buzz_sound(self) -> str:
+    def buzz_pack(self) -> BuzzSound:
         return BUZZ_SOUNDS[self.buzz_sound_index % len(BUZZ_SOUNDS)]
+
+    def buzz_sound(self) -> str:
+        return self.buzz_pack().label
 
 
 @dataclass
@@ -86,6 +89,7 @@ class GameState:
     phase_deadline: float | None = None
     message: str = ""
     request_quit: bool = False
+    pending_sfx: list[str] = field(default_factory=list)  # BuzzSound.id queue
 
     def __post_init__(self) -> None:
         n = self.max_seats
@@ -129,6 +133,44 @@ class GameState:
     def ready_count(self) -> int:
         return sum(1 for i in self.participants() if self.profiles[i].ready)
 
+    def taken_call_name_indices(self, *, except_seat: int) -> set[int]:
+        taken: set[int] = set()
+        for i in self.participants():
+            if i == except_seat:
+                continue
+            taken.add(self.profiles[i].call_name_index)
+        return taken
+
+    def taken_buzz_indices(self, *, except_seat: int) -> set[int]:
+        taken: set[int] = set()
+        for i in self.participants():
+            if i == except_seat:
+                continue
+            taken.add(self.profiles[i].buzz_sound_index)
+        return taken
+
+    def _step_unique_index(
+        self,
+        current: int,
+        delta: int,
+        count: int,
+        taken: set[int],
+    ) -> int:
+        """Move by delta, skipping indices claimed by other players."""
+        if count <= 0:
+            return 0
+        idx = current
+        for _ in range(count):
+            idx = (idx + delta) % count
+            if idx not in taken:
+                return idx
+        return current
+
+    def drain_sfx(self) -> list[str]:
+        out = list(self.pending_sfx)
+        self.pending_sfx.clear()
+        return out
+
     # --- questions / scores -------------------------------------------
 
     @property
@@ -166,6 +208,7 @@ class GameState:
         self.call_name_choices = list(CALL_NAMES)
         self.last_result = None
         self.phase_deadline = None
+        self.pending_sfx.clear()
         self.message = "Orange ←  → Blue · Red select"
 
     def begin_join(self, now: float) -> None:
@@ -188,16 +231,16 @@ class GameState:
             rng=random.Random(seed) if seed is not None else None
         )
         n_names = len(self.call_name_choices)
+        n_sounds = len(BUZZ_SOUNDS)
         for i in range(self.max_seats):
-            if self.joined[i]:
-                # Stagger defaults so two joiners don't start on the same name.
-                self.profiles[i] = PlayerProfile(
-                    call_name_index=i % n_names,
-                    buzz_sound_index=0,
-                    ready=False,
-                )
-            else:
-                self.profiles[i] = PlayerProfile()
+            self.profiles[i] = PlayerProfile()
+        # Unique defaults among participants (by join order of seat index).
+        for slot, i in enumerate(self.participants()):
+            self.profiles[i] = PlayerProfile(
+                call_name_index=slot % n_names,
+                buzz_sound_index=slot % n_sounds,
+                ready=False,
+            )
         self.message = "Orange/Blue call name · Green/Yellow sound · Red Ready"
 
     def start_match(self, now: float) -> None:
@@ -260,6 +303,7 @@ class GameState:
             if e.answer not in (0, 1, 2, 3):
                 continue
             self.votes[e.controller] = e.answer
+            self.pending_sfx.append(self.profiles[e.controller].buzz_pack().id)
             self.message = f"Voted {self.votes_cast()}/{self.participant_count()}"
             if self.all_voted():
                 self._resolve_votes(now, timed_out=False)
@@ -302,13 +346,33 @@ class GameState:
                 continue
 
             if e.answer == ORANGE:
-                profile.call_name_index = (profile.call_name_index - 1) % n_names
+                profile.call_name_index = self._step_unique_index(
+                    profile.call_name_index,
+                    -1,
+                    n_names,
+                    self.taken_call_name_indices(except_seat=seat),
+                )
             elif e.answer == BLUE:
-                profile.call_name_index = (profile.call_name_index + 1) % n_names
+                profile.call_name_index = self._step_unique_index(
+                    profile.call_name_index,
+                    1,
+                    n_names,
+                    self.taken_call_name_indices(except_seat=seat),
+                )
             elif e.answer == GREEN:
-                profile.buzz_sound_index = (profile.buzz_sound_index - 1) % n_sounds
+                profile.buzz_sound_index = self._step_unique_index(
+                    profile.buzz_sound_index,
+                    -1,
+                    n_sounds,
+                    self.taken_buzz_indices(except_seat=seat),
+                )
             elif e.answer == YELLOW:
-                profile.buzz_sound_index = (profile.buzz_sound_index + 1) % n_sounds
+                profile.buzz_sound_index = self._step_unique_index(
+                    profile.buzz_sound_index,
+                    1,
+                    n_sounds,
+                    self.taken_buzz_indices(except_seat=seat),
+                )
 
     def tick(self, now: float) -> None:
         if self.phase_deadline is None:

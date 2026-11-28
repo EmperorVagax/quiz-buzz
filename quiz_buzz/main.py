@@ -12,6 +12,7 @@ import pygame
 from .buzz_hid import ANSWER_TO_COLOR, BuzzDevice, BuzzEvent, describe_connection
 from .game import MENU_LABELS, GameState, Phase
 from .questions import COLOR_ORDER, load_questions
+from .sfx import BuzzSfxPlayer
 from .tts import DEFAULT_INSTRUCT, DEFAULT_MODEL, VoiceAnnouncer, question_speech
 
 # Buzz button colors (screen + controller)
@@ -89,6 +90,8 @@ class HostApp:
         self.buzz = BuzzDevice()
         self.buzz.open()
         self.voice = voice or VoiceAnnouncer(enabled=False)
+        self.sfx = BuzzSfxPlayer()
+        self.sfx.ensure()
         self._led_refresh_at = 0.0
         self._last_phase: Phase | None = None
         self._last_index: int | None = None
@@ -115,6 +118,8 @@ class HostApp:
             events = self._poll_input()
             self.game.handle_events(events, now)
             self.game.tick(now)
+            for sound_id in self.game.drain_sfx():
+                self.sfx.play_id(sound_id)
             if self.game.request_quit:
                 self.running = False
                 break

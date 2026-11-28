@@ -106,12 +106,17 @@ class GameTests(unittest.TestCase):
         self.assertEqual(g.phase, Phase.PROFILE)
         self.assertEqual(len(g.call_name_choices), len(CALL_NAMES))
         self.assertEqual(set(g.call_name_choices), set(CALL_NAMES))
+        self.assertEqual(len(BUZZ_SOUNDS), 4)
+        self.assertNotEqual(g.profiles[0].call_name_index, g.profiles[1].call_name_index)
+        self.assertNotEqual(g.profiles[0].buzz_sound_index, g.profiles[1].buzz_sound_index)
 
-        # P1 browse call names with blue
+        # P1 browse call names with blue — must skip P2's name
+        p2_name = g.profiles[1].call_name_index
         before = g.profiles[0].call_name_index
-        g.handle_events([BuzzEvent(0, "answer", 0)], now)  # blue → next
-        self.assertEqual(g.profiles[0].call_name_index, (before + 1) % len(CALL_NAMES))
-        self.assertEqual(g.profiles[0].buzz_sound(), BUZZ_SOUNDS[0])
+        g.handle_events([BuzzEvent(0, "answer", 0)], now)  # blue → next free
+        self.assertNotEqual(g.profiles[0].call_name_index, before)
+        self.assertNotEqual(g.profiles[0].call_name_index, p2_name)
+        self.assertEqual(g.profiles[0].buzz_sound(), BUZZ_SOUNDS[g.profiles[0].buzz_sound_index].label)
 
         # Non-participant ignored
         g.handle_events([BuzzEvent(2, "buzz")], now)
@@ -128,6 +133,31 @@ class GameTests(unittest.TestCase):
         g.handle_events([BuzzEvent(1, "buzz")], now)  # P2 Ready → start match
         self.assertEqual(g.phase, Phase.WAIT_VOTE)
         self.assertEqual(g.display_name(0), g.call_name_choices[g.profiles[0].call_name_index])
+
+    def test_profile_unique_buzz_skip(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs)
+        now = 1.0
+        g.begin_join(now)
+        for i in range(4):
+            g.handle_events([BuzzEvent(i, "buzz")], now)
+        g.begin_profile(seed=1)
+        claimed = {g.profiles[i].buzz_sound_index for i in range(4)}
+        self.assertEqual(claimed, {0, 1, 2, 3})
+        # Yellow browse with all sounds taken → stay put
+        before = g.profiles[0].buzz_sound_index
+        g.handle_events([BuzzEvent(0, "answer", 3)], now)
+        self.assertEqual(g.profiles[0].buzz_sound_index, before)
+
+    def test_vote_queues_buzz_sfx(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=0.01)
+        now = 3.0
+        _join_all(g, now, seats=[0, 1])
+        sound_id = g.profiles[0].buzz_pack().id
+        g.handle_events([BuzzEvent(0, "answer", 0)], now)
+        self.assertEqual(g.drain_sfx(), [sound_id])
+        self.assertEqual(g.drain_sfx(), [])
 
     def test_join_nobody_returns_menu(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]

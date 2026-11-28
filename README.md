@@ -65,7 +65,16 @@ JSON `correct` is an index into `choices[4]`, matching Buzz colors:
 
 Flow: **Exit | Play** → **5s join** (red) → **profile setup** (split screen for 2–4 joiners: pick call name + buzz sound, then Ready) → **simultaneous vote** (15s) → reveal (+1 correct) → auto-next → final → red back to menu.
 
-Call names: 10 fixed options (shuffled each match). Buzz sounds: **Silent** only for now.
+Call names: 10 fixed options (shuffled each match). Buzz sounds live in `data/buzz_sounds/`:
+
+| Label | File |
+|-------|------|
+| Doorbell | `doorbell.mp3` |
+| Raspberry | `raspberry.mp3` |
+| Correct Chime | `correct-chime.mp3` |
+| Uh-Oh | `uh-oh.mp3` |
+
+Call name **and** buzz sound are unique across players (browsing skips taken options). Choosing an answer plays that player’s buzz pack.
 
 ## Keyboard fallback (no Buzz / testing)
 
