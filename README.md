@@ -53,24 +53,22 @@ JSON `correct` is an index into `choices[4]`, matching Buzz colors:
 | 2     | Green  | Green       |
 | 3     | Yellow | Yellow      |
 
-**Red** is the buzzer only (lock-in), never an answer choice.
+**Red** starts the game from the lobby (not an answer). Answers are the four colors only.
 
-Round flow:
+Round flow (current mode: **simultaneous vote**; other modes later):
 
-1. Question shown → all handset LEDs **blink** → anyone may press **Red** to buzz in  
-2. First buzz locks that player (only their LED stays on; others off) → they press a color  
-3. Correct answer revealed → scores update → next question  
-4. End screen with rankings  
-
-Timeouts apply if nobody buzzes or the locked player never answers.
+1. Question shown → LEDs blink for anyone who hasn’t voted  
+2. All players may press a color; UI marks them as voted (not which choice); LED goes solid  
+3. When everyone has voted **or** the 15s timer hits 0 → reveal correct answer; **+1** only for correct votes  
+4. Auto-advance → end screen with rankings  
 
 ## Keyboard fallback (no Buzz / testing)
 
 | Key | Action |
 |-----|--------|
-| Space / Enter | Start / restart (as P1 buzz) |
-| `1`–`4` | That player buzzes |
-| `B` `O` `G` `Y` | Blue / Orange / Green / Yellow answer |
+| Space / Enter | Start / restart |
+| `1`–`4` | Select which player the next color key votes for |
+| `B` `O` `G` `Y` | Blue / Orange / Green / Yellow vote |
 | Arrow keys | Left=Blue, Down=Orange, Right=Green, Up=Yellow |
 | `F` | Toggle fullscreen |
 | `Esc` / `Q` | Quit |
@@ -153,7 +151,7 @@ Without `--tts`, or if mlx-audio/model is missing, the quiz runs silently (statu
 | Reveal | Correct / Wrong / Time’s up |
 | End | Final scores |
 
-Buzz-in **stops** playback so the host voice doesn’t talk over answering. Next questions are prefetched in the background.
+Reveal **stops** question playback before the short correct/wrong cue. Next questions are prefetched in the background.
 
 Voice preset is a VoiceDesign instruct string (`--tts-voice` to override).
 

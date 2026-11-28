@@ -68,43 +68,69 @@ class ParseTests(unittest.TestCase):
 
 
 class GameTests(unittest.TestCase):
-    def test_full_round_correct(self) -> None:
+    def test_all_vote_early_reveal(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:3]
-        g = GameState(questions=qs, buzz_timeout_s=20, answer_timeout_s=8, reveal_seconds=0.01)
+        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=0.01, num_players=4)
         now = time.monotonic()
         g.start(now)
-        self.assertEqual(g.phase, Phase.WAIT_BUZZ)
-        g.handle_events([BuzzEvent(1, "buzz")], now)
-        self.assertEqual(g.phase, Phase.WAIT_ANSWER)
-        self.assertEqual(g.locked_player, 1)
+        self.assertEqual(g.phase, Phase.WAIT_VOTE)
+        correct = g.current.correct  # type: ignore[union-attr]
+        wrong = (correct + 1) % 4
+        g.handle_events([BuzzEvent(0, "answer", correct)], now)
+        self.assertEqual(g.phase, Phase.WAIT_VOTE)
+        self.assertTrue(g.has_voted(0))
+        g.handle_events([BuzzEvent(1, "answer", wrong)], now)
+        g.handle_events([BuzzEvent(2, "answer", correct)], now)
+        g.handle_events([BuzzEvent(3, "answer", wrong)], now)
+        self.assertEqual(g.phase, Phase.REVEAL)
+        self.assertEqual(sorted(g.last_result.correct_players), [0, 2])  # type: ignore[union-attr]
+        self.assertEqual(g.scores, [1, 0, 1, 0])
+
+    def test_timeout_partial_votes(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs, vote_timeout_s=1.0, reveal_seconds=0.01)
+        now = 10.0
+        g.start(now)
         correct = g.current.correct  # type: ignore[union-attr]
         g.handle_events([BuzzEvent(1, "answer", correct)], now)
+        g.tick(now + 1.01)
         self.assertEqual(g.phase, Phase.REVEAL)
-        self.assertTrue(g.last_result and g.last_result.correct)
-        self.assertEqual(g.scores[1], 1000)
+        self.assertTrue(g.last_result and g.last_result.timed_out)
+        self.assertEqual(g.scores[1], 1)
+        self.assertEqual(g.scores[0], 0)
+
+    def test_first_vote_locks(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=1.0)
+        now = 1.0
+        g.start(now)
+        correct = g.current.correct  # type: ignore[union-attr]
+        wrong = (correct + 1) % 4
+        g.handle_events([BuzzEvent(0, "answer", wrong)], now)
+        g.handle_events([BuzzEvent(0, "answer", correct)], now)
+        self.assertEqual(g.votes[0], wrong)
 
     def test_question_pack_size(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)
         self.assertGreaterEqual(len(qs), 40)
 
-    def test_led_blink_then_lock(self) -> None:
+    def test_led_blink_until_voted(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:2]
-        g = GameState(questions=qs, buzz_timeout_s=20, answer_timeout_s=8, reveal_seconds=1.0)
+        g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=1.0)
         now = 100.0
         g.start(now)
-        self.assertEqual(g.phase, Phase.WAIT_BUZZ)
-        # All four blink in sync (2 Hz → half-period 0.25s)
+        self.assertEqual(g.phase, Phase.WAIT_VOTE)
         self.assertEqual(g.led_states(now, blink_hz=2.0), (True, True, True, True))
         self.assertEqual(g.led_states(now + 0.26, blink_hz=2.0), (False, False, False, False))
-        self.assertEqual(g.led_states(now + 0.51, blink_hz=2.0), (True, True, True, True))
-        # Lock-in: only presser stays on
-        g.handle_events([BuzzEvent(2, "buzz")], now)
-        self.assertEqual(g.phase, Phase.WAIT_ANSWER)
-        self.assertEqual(g.led_states(now), (False, False, True, False))
-        self.assertEqual(g.led_states(now + 0.26), (False, False, True, False))
-        g.handle_events([BuzzEvent(2, "answer", g.current.correct)], now)  # type: ignore[union-attr]
+        g.handle_events([BuzzEvent(2, "answer", 0)], now)
+        # P3 solid even during blink-off half-cycle
+        self.assertEqual(g.led_states(now + 0.26, blink_hz=2.0), (False, False, True, False))
+        # Force reveal via timeout
+        g.tick(now + 20)
         self.assertEqual(g.phase, Phase.REVEAL)
-        self.assertEqual(g.led_states(now), (False, False, True, False))
+        correct = 2 in (g.last_result.correct_players if g.last_result else [])
+        leds = g.led_states(now + 20)
+        self.assertEqual(leds[2], correct)
 
 
 class TtsHelperTests(unittest.TestCase):

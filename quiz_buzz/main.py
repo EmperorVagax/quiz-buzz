@@ -87,6 +87,7 @@ class HostApp:
         self._last_phase: Phase | None = None
         self._last_index: int | None = None
         self._last_result_id: int | None = None
+        self._kb_player = 0  # keyboard vote target (0–3)
         self.running = True
         self.fullscreen = fullscreen
 
@@ -122,11 +123,7 @@ class HostApp:
 
     def _on_game_changed(self, prev_phase: Phase, prev_index: int) -> None:
         g = self.game
-        # Buzz lock-in: cut speech so players can hear themselves / focus
-        if prev_phase == Phase.WAIT_BUZZ and g.phase == Phase.WAIT_ANSWER:
-            self.voice.stop_playback()
-
-        if g.phase == Phase.WAIT_BUZZ and (prev_phase != Phase.WAIT_BUZZ or prev_index != g.index):
+        if g.phase == Phase.WAIT_VOTE and (prev_phase != Phase.WAIT_VOTE or prev_index != g.index):
             q = g.current
             if q is not None:
                 self.voice.speak(question_speech(g.question_number, q.question))
@@ -136,12 +133,11 @@ class HostApp:
             rid = id(g.last_result)
             if rid != self._last_result_id:
                 self._last_result_id = rid
-                if g.last_result.timed_out and g.last_result.answer is None and g.last_result.controller is None:
-                    self.voice.speak_cue("times_up")
-                elif g.last_result.timed_out:
-                    self.voice.speak_cue("times_up")
-                elif g.last_result.correct:
+                self.voice.stop_playback()
+                if g.last_result.any_correct:
                     self.voice.speak_cue("correct")
+                elif not g.last_result.any_votes:
+                    self.voice.speak_cue("times_up")
                 else:
                     self.voice.speak_cue("wrong")
 
@@ -159,7 +155,7 @@ class HostApp:
         return self.buzz.poll()
 
     def _sync_leds(self, now: float) -> None:
-        # WAIT_BUZZ: all handsets blink. After lock-in: only the presser stays lit.
+        # Vote: blink until answered, then solid. Reveal: correct voters lit.
         self.buzz.set_leds(*self.game.led_states(now))
         if now >= self._led_refresh_at:
             self.buzz.refresh_leds()
@@ -184,23 +180,23 @@ class HostApp:
         self.screen = pygame.display.set_mode(size if not self.fullscreen else (0, 0), flags)
 
     def _keyboard_as_buzz(self, key: int, now: float) -> None:
-        """Keyboard fallback for testing without pressing Buzz hardware.
+        """Keyboard fallback for simultaneous voting.
 
-        1–4 = that player buzzes in
-        B/O/G/Y or Left/Down/Right/Up = answer for locked player (or buzz+answer for P1)
-        Space / Return = start from lobby / restart from final
+        Space / Return = start / restart
+        1–4 = select which player the next color key votes for
+        B/O/G/Y or arrows = that player's vote
         """
         synthetic: list[BuzzEvent] = []
         if key in (pygame.K_SPACE, pygame.K_RETURN):
             synthetic.append(BuzzEvent(0, "buzz"))
         elif key == pygame.K_1:
-            synthetic.append(BuzzEvent(0, "buzz"))
+            self._kb_player = 0
         elif key == pygame.K_2:
-            synthetic.append(BuzzEvent(1, "buzz"))
+            self._kb_player = 1
         elif key == pygame.K_3:
-            synthetic.append(BuzzEvent(2, "buzz"))
+            self._kb_player = 2
         elif key == pygame.K_4:
-            synthetic.append(BuzzEvent(3, "buzz"))
+            self._kb_player = 3
         else:
             mapping = {
                 pygame.K_b: 0,
@@ -212,15 +208,8 @@ class HostApp:
                 pygame.K_RIGHT: 2,
                 pygame.K_UP: 3,
             }
-            if key in mapping:
-                answer = mapping[key]
-                if self.game.phase == Phase.WAIT_ANSWER and self.game.locked_player is not None:
-                    synthetic.append(BuzzEvent(self.game.locked_player, "answer", answer))
-                elif self.game.phase == Phase.WAIT_BUZZ:
-                    # Convenience: color key buzzes P1 then answers
-                    synthetic.append(BuzzEvent(0, "buzz"))
-                    self.game.handle_events(synthetic, now)
-                    synthetic = [BuzzEvent(0, "answer", answer)]
+            if key in mapping and self.game.phase == Phase.WAIT_VOTE:
+                synthetic.append(BuzzEvent(self._kb_player, "answer", mapping[key]))
         if synthetic:
             self.game.handle_events(synthetic, now)
 
@@ -247,23 +236,29 @@ class HostApp:
         if self.voice.enabled:
             vcolor = COLORS["correct"] if self.voice.status.ready else COLORS["wrong"]
             self.screen.blit(self.font_tiny.render(self.voice.status.detail, True, vcolor), (40, 100))
-        # scores
+        # scores + vote / correct markers
         x = w - 40
         for i in range(3, -1, -1):
             label = f"{PLAYER_NAMES[i]} {self.game.scores[i]}"
             img = self.font_sm.render(label, True, COLORS["text"])
             x -= img.get_width()
             self.screen.blit(img, (x, 36))
-            # LED-ish dot
-            pygame.draw.circle(self.screen, COLORS["accent"] if (self.game.locked_player == i) else COLORS["dim"], (x - 14, 48), 8)
+            dot = COLORS["dim"]
+            if self.game.phase == Phase.WAIT_VOTE and self.game.has_voted(i):
+                dot = COLORS["correct"]
+            elif self.game.phase == Phase.REVEAL and self.game.last_result and i in self.game.last_result.correct_players:
+                dot = COLORS["accent"]
+            elif self.game.phase == Phase.WAIT_VOTE and i == self._kb_player:
+                dot = COLORS["muted"]
+            pygame.draw.circle(self.screen, dot, (x - 14, 48), 8)
             x -= 36
 
     def _draw_lobby(self, w: int, h: int) -> None:
         _blit_centered(self.screen, self.font_xl, "Ready to play?", (w // 2, h // 2 - 80), COLORS["text"])
         lines = [
-            f"{self.game.total} questions loaded",
+            f"{self.game.total} questions loaded · simultaneous vote",
             "Press RED on any Buzz stick (or Space) to start",
-            "Keyboard: 1–4 buzz · B/O/G/Y answer · Esc quit · F fullscreen",
+            "Keyboard: 1–4 pick player · B/O/G/Y vote · Esc quit · F fullscreen",
         ]
         y = h // 2
         for line in lines:
@@ -307,15 +302,39 @@ class HostApp:
         # Status / timer
         left = g.time_left(now)
         status = g.message
-        if left is not None and g.phase in (Phase.WAIT_BUZZ, Phase.WAIT_ANSWER):
-            status = f"{g.message}  ·  {left:0.1f}s"
+        if left is not None and g.phase == Phase.WAIT_VOTE:
+            status = f"{g.message}  ·  {left:0.1f}s  ·  {g.votes_cast()}/{g.num_players} in"
         _blit_centered(self.screen, self.font_md, status, (w // 2, y + 20), COLORS["accent"])
 
+        # Vote chips (show who locked in — never which color)
+        if g.phase in (Phase.WAIT_VOTE, Phase.REVEAL):
+            chip_y = y + 56
+            gap = 16
+            chip_w = 120
+            total_w = 4 * chip_w + 3 * gap
+            chip_x = (w - total_w) // 2
+            for i in range(4):
+                rect = pygame.Rect(chip_x + i * (chip_w + gap), chip_y, chip_w, 36)
+                voted = g.has_voted(i) if g.phase == Phase.WAIT_VOTE else (
+                    g.last_result is not None and g.last_result.votes[i] is not None
+                )
+                correct = g.phase == Phase.REVEAL and g.last_result and i in g.last_result.correct_players
+                fill = COLORS["correct"] if correct else (COLORS["panel"] if voted else COLORS["dim"])
+                pygame.draw.rect(self.screen, fill, rect, border_radius=10)
+                label = PLAYER_NAMES[i]
+                if g.phase == Phase.WAIT_VOTE:
+                    label = f"{PLAYER_NAMES[i]} ✓" if voted else f"{PLAYER_NAMES[i]} …"
+                elif correct:
+                    label = f"{PLAYER_NAMES[i]} ✓"
+                elif voted:
+                    label = f"{PLAYER_NAMES[i]} ✗"
+                _blit_centered(self.screen, self.font_sm, label, rect.center, COLORS["text"])
+
         # Answer tiles
-        tile_h = 100
-        gap = 18
+        tile_h = 88
+        gap = 14
         top = h - 40 - (tile_h * 4 + gap * 3) - 40
-        top = max(top, y + 60)
+        top = max(top, y + 110)
         for idx, (choice, color_name) in enumerate(zip(q.choices, COLOR_ORDER)):
             rect = pygame.Rect(60, top + idx * (tile_h + gap), w - 120, tile_h)
             self._draw_answer_tile(rect, idx, color_name, choice)
@@ -323,16 +342,13 @@ class HostApp:
     def _draw_answer_tile(self, rect: pygame.Rect, index: int, color_name: str, text: str) -> None:
         g = self.game
         q = g.current
-        base = COLORS[color_name]
-        fill = base
+        fill = COLORS[color_name]
         border = (255, 255, 255)
         reveal = g.phase == Phase.REVEAL and g.last_result is not None and q is not None
 
         if reveal:
             if index == q.correct:
                 fill = COLORS["correct"]
-            elif g.last_result.answer == index:
-                fill = COLORS["wrong"]
             else:
                 fill = COLORS["dim"]
 
@@ -354,7 +370,6 @@ class HostApp:
             rect = pygame.Rect(start_x + i * (box_w + 30), y, box_w, 90)
             pygame.draw.rect(self.screen, COLORS["panel"], rect, border_radius=12)
             _blit_centered(self.screen, self.font_md, PLAYER_NAMES[i], (rect.centerx, rect.top + 28), COLORS["text"])
-            # mini buttons
             cx = rect.centerx
             cy = rect.bottom - 28
             pygame.draw.circle(self.screen, COLORS["accent"], (cx - 48, cy), 10)
@@ -364,10 +379,10 @@ class HostApp:
                 pygame.draw.rect(self.screen, COLORS["correct"], rect, width=3, border_radius=12)
 
     def _draw_footer(self, w: int, h: int) -> None:
-        tip = "Esc quit · F fullscreen · Keyboard fallback: 1–4 / B O G Y"
+        tip = f"Esc quit · F fullscreen · KB player P{self._kb_player + 1} (1–4) · B O G Y vote"
         img = self.font_tiny.render(tip, True, COLORS["muted"])
         self.screen.blit(img, (40, h - 28))
-        mapping = "Answers: Blue=0  Orange=1  Green=2  Yellow=3  (Red=buzz)"
+        mapping = "Simultaneous vote · Blue/Orange/Green/Yellow · Red starts"
         img2 = self.font_tiny.render(mapping, True, COLORS["muted"])
         self.screen.blit(img2, (w - img2.get_width() - 40, h - 28))
 
@@ -413,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         voice=voice,
     )
     print(describe_connection())
-    print("Color map: choices[0]=blue, [1]=orange, [2]=green, [3]=yellow; red=buzz")
+    print("Mode: simultaneous vote (15s). Color map: 0=blue 1=orange 2=green 3=yellow; red=start")
     try:
         app.run()
     except KeyboardInterrupt:

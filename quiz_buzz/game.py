@@ -1,4 +1,4 @@
-"""QuizBuzz round state machine."""
+"""QuizBuzz round state machine — simultaneous vote (first of eventual multi-mode)."""
 
 from __future__ import annotations
 
@@ -12,33 +12,40 @@ from .questions import Question
 
 class Phase(Enum):
     LOBBY = auto()
-    WAIT_BUZZ = auto()
-    WAIT_ANSWER = auto()
+    WAIT_VOTE = auto()
     REVEAL = auto()
     FINAL = auto()
 
 
 @dataclass
 class RoundResult:
-    controller: int | None
-    answer: int | None
-    correct: bool
+    """Outcome of one simultaneous-vote question."""
+
+    votes: list[int | None]  # per player: choice index or None
+    correct_players: list[int]
     timed_out: bool = False
+
+    @property
+    def any_correct(self) -> bool:
+        return bool(self.correct_players)
+
+    @property
+    def any_votes(self) -> bool:
+        return any(v is not None for v in self.votes)
 
 
 @dataclass
 class GameState:
     questions: list[Question]
     num_players: int = 4
-    buzz_timeout_s: float = 20.0
-    answer_timeout_s: float = 8.0
+    vote_timeout_s: float = 15.0
     reveal_seconds: float = 3.5
-    points_correct: int = 1000
+    points_correct: int = 1
 
     phase: Phase = Phase.LOBBY
     index: int = 0
     scores: list[int] = field(default_factory=list)
-    locked_player: int | None = None
+    votes: list[int | None] = field(default_factory=list)
     last_result: RoundResult | None = None
     phase_deadline: float | None = None
     message: str = ""
@@ -46,6 +53,8 @@ class GameState:
     def __post_init__(self) -> None:
         if not self.scores:
             self.scores = [0] * self.num_players
+        if not self.votes:
+            self.votes = [None] * self.num_players
 
     @property
     def current(self) -> Question | None:
@@ -61,6 +70,15 @@ class GameState:
     def question_number(self) -> int:
         return min(self.index + 1, self.total)
 
+    def has_voted(self, player: int) -> bool:
+        return 0 <= player < self.num_players and self.votes[player] is not None
+
+    def votes_cast(self) -> int:
+        return sum(1 for v in self.votes if v is not None)
+
+    def all_voted(self) -> bool:
+        return self.votes_cast() >= self.num_players
+
     def start(self, now: float) -> None:
         self.index = 0
         self.scores = [0] * self.num_players
@@ -70,15 +88,15 @@ class GameState:
     def _begin_question(self, now: float) -> None:
         if self.index >= len(self.questions):
             self.phase = Phase.FINAL
-            self.locked_player = None
+            self.votes = [None] * self.num_players
             self.phase_deadline = None
             self.message = "Final scores"
             return
-        self.phase = Phase.WAIT_BUZZ
-        self.locked_player = None
+        self.phase = Phase.WAIT_VOTE
+        self.votes = [None] * self.num_players
         self.last_result = None
-        self.phase_deadline = now + self.buzz_timeout_s
-        self.message = "Buzz in!"
+        self.phase_deadline = now + self.vote_timeout_s
+        self.message = "Everyone vote!"
 
     def handle_events(self, events: Sequence[BuzzEvent], now: float) -> None:
         if self.phase == Phase.LOBBY:
@@ -91,23 +109,24 @@ class GameState:
                 self.start(now)
             return
 
-        if self.phase == Phase.WAIT_BUZZ:
-            for e in events:
-                if e.kind == "buzz" and 0 <= e.controller < self.num_players:
-                    self.locked_player = e.controller
-                    self.phase = Phase.WAIT_ANSWER
-                    self.phase_deadline = now + self.answer_timeout_s
-                    self.message = f"Player {e.controller + 1} — answer!"
-                    return
+        if self.phase != Phase.WAIT_VOTE:
             return
 
-        if self.phase == Phase.WAIT_ANSWER:
-            if self.locked_player is None:
+        for e in events:
+            if e.kind != "answer" or e.answer is None:
+                continue
+            if not (0 <= e.controller < self.num_players):
+                continue
+            if self.votes[e.controller] is not None:
+                continue  # first vote locks
+            if e.answer not in (0, 1, 2, 3):
+                continue
+            self.votes[e.controller] = e.answer
+            cast = self.votes_cast()
+            self.message = f"Voted {cast}/{self.num_players}"
+            if self.all_voted():
+                self._resolve_votes(now, timed_out=False)
                 return
-            for e in events:
-                if e.kind == "answer" and e.controller == self.locked_player and e.answer is not None:
-                    self._resolve_answer(e.controller, e.answer, now, timed_out=False)
-                    return
 
     def tick(self, now: float) -> None:
         if self.phase_deadline is None:
@@ -115,38 +134,35 @@ class GameState:
         if now < self.phase_deadline:
             return
 
-        if self.phase == Phase.WAIT_BUZZ:
-            self.last_result = RoundResult(None, None, False, timed_out=True)
-            self.phase = Phase.REVEAL
-            self.phase_deadline = now + self.reveal_seconds
-            self.message = "Time's up!"
-        elif self.phase == Phase.WAIT_ANSWER:
-            self._resolve_answer(self.locked_player, None, now, timed_out=True)
+        if self.phase == Phase.WAIT_VOTE:
+            self._resolve_votes(now, timed_out=True)
         elif self.phase == Phase.REVEAL:
             self.index += 1
             self._begin_question(now)
 
-    def _resolve_answer(
-        self,
-        controller: int | None,
-        answer: int | None,
-        now: float,
-        *,
-        timed_out: bool,
-    ) -> None:
+    def _resolve_votes(self, now: float, *, timed_out: bool) -> None:
         q = self.current
-        correct = bool(q and answer is not None and answer == q.correct)
-        if correct and controller is not None:
-            self.scores[controller] += self.points_correct
-        self.last_result = RoundResult(controller, answer, correct, timed_out=timed_out)
+        correct_players: list[int] = []
+        if q is not None:
+            for i, vote in enumerate(self.votes):
+                if vote is not None and vote == q.correct:
+                    correct_players.append(i)
+                    self.scores[i] += self.points_correct
+
+        self.last_result = RoundResult(
+            votes=list(self.votes),
+            correct_players=correct_players,
+            timed_out=timed_out,
+        )
         self.phase = Phase.REVEAL
         self.phase_deadline = now + self.reveal_seconds
-        if timed_out:
-            self.message = "Too slow!"
-        elif correct:
-            self.message = "Correct!"
+        n = len(correct_players)
+        if n == 0:
+            self.message = "Time's up!" if timed_out and not self.last_result.any_votes else "No one correct"
+        elif n == 1:
+            self.message = f"P{correct_players[0] + 1} correct!"
         else:
-            self.message = "Wrong!"
+            self.message = f"{n} correct!"
 
     def time_left(self, now: float) -> float | None:
         if self.phase_deadline is None:
@@ -154,23 +170,15 @@ class GameState:
         return max(0.0, self.phase_deadline - now)
 
     def led_states(self, now: float, *, blink_hz: float = 2.0) -> tuple[bool, bool, bool, bool]:
-        """Desired handset LED pattern for the current phase.
+        """LEDs during vote: blink until voted, then solid. Reveal: correct voters solid."""
+        if self.phase == Phase.WAIT_VOTE:
+            blink_on = int(now * blink_hz * 2) % 2 == 0
+            return tuple(
+                True if self.has_voted(i) else blink_on for i in range(4)
+            )  # type: ignore[return-value]
 
-        WAIT_BUZZ: all four LEDs blink together (invite to buzz).
-        WAIT_ANSWER / REVEAL after a lock-in: only the presser's LED stays on.
-        Otherwise: all off.
-        """
-        if self.phase == Phase.WAIT_BUZZ:
-            on = int(now * blink_hz * 2) % 2 == 0
-            return (on, on, on, on)
+        if self.phase == Phase.REVEAL and self.last_result is not None:
+            correct = set(self.last_result.correct_players)
+            return tuple(i in correct for i in range(4))  # type: ignore[return-value]
 
-        locked: int | None = None
-        if self.phase == Phase.WAIT_ANSWER:
-            locked = self.locked_player
-        elif self.phase == Phase.REVEAL and self.last_result is not None:
-            locked = self.last_result.controller
-
-        leds = [False, False, False, False]
-        if locked is not None and 0 <= locked < 4:
-            leds[locked] = True
-        return (leds[0], leds[1], leds[2], leds[3])
+        return (False, False, False, False)
