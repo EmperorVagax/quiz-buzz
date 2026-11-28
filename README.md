@@ -53,23 +53,26 @@ JSON `correct` is an index into `choices[4]`, matching Buzz colors:
 | 2     | Green  | Green       |
 | 3     | Yellow | Yellow      |
 
-**Red** starts the game from the lobby (not an answer). Answers are the four colors only.
+**Menu / join / vote**
 
-Round flow (current mode: **simultaneous vote**; other modes later):
+| Control | Menu | Join | In-game |
+|---------|------|------|---------|
+| Orange | ← left | — | Orange answer |
+| Blue | → right | — | Blue answer |
+| Red | Select | Join this stick | — |
+| Green / Yellow | — | — | Answers |
 
-1. Question shown → LEDs blink for anyone who hasn’t voted  
-2. All players may press a color; UI marks them as voted (not which choice); LED goes solid  
-3. When everyone has voted **or** the 15s timer hits 0 → reveal correct answer; **+1** only for correct votes  
-4. Auto-advance → end screen with rankings  
+Flow (current): **Exit | Play** on any stick → **5s join** (red) → **simultaneous vote** among joiners (15s) → reveal (+1 correct) → auto-next → final → red back to menu.
 
 ## Keyboard fallback (no Buzz / testing)
 
 | Key | Action |
 |-----|--------|
-| Space / Enter | Start / restart |
-| `1`–`4` | Select which player the next color key votes for |
-| `B` `O` `G` `Y` | Blue / Orange / Green / Yellow vote |
-| Arrow keys | Left=Blue, Down=Orange, Right=Green, Up=Yellow |
+| `←` / `O` | Menu left (Exit) |
+| `→` / `B` | Menu right (Play) |
+| Space / Enter | Select / join as P1 |
+| `1`–`4` | Join that seat (join screen) or pick vote player |
+| `G` `Y` | Green / Yellow vote |
 | `F` | Toggle fullscreen |
 | `Esc` / `Q` | Quit |
 
