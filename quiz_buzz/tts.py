@@ -127,6 +127,8 @@ class VoiceAnnouncer:
         self._stop = threading.Event()
         self._inflight: set[str] = set()
         self._mixer_ready = False
+        self._speech_pending = False  # speak() requested; wav not playing yet
+        self._playback_hold_until: float | None = None
 
     def start(self) -> VoiceStatus:
         if not self.enabled:
@@ -255,6 +257,7 @@ class VoiceAnnouncer:
 
         def _play(path: Path | None) -> None:
             if path is None:
+                self._speech_pending = False
                 return
             self._pending_play.put(path)
 
@@ -267,6 +270,8 @@ class VoiceAnnouncer:
                 except queue.Empty:
                     break
 
+        self._speech_pending = True
+        self._playback_hold_until = None
         path = self.wav_path_for(text)
         if path.exists() and path.stat().st_size > 0:
             _play(path)
@@ -288,7 +293,19 @@ class VoiceAnnouncer:
             return
         self._play_file(path)
 
+    def hold_until(self, now: float | None = None) -> float | None:
+        """Monotonic time until spoken audio should be allowed to finish (or None)."""
+        now = time.monotonic() if now is None else now
+        if self._speech_pending or not self._pending_play.empty():
+            # Still synthesizing / queued — keep holding briefly; caller rechecks.
+            return now + 0.75
+        if self._playback_hold_until is not None and now < self._playback_hold_until:
+            return self._playback_hold_until
+        return None
+
     def stop_playback(self) -> None:
+        self._speech_pending = False
+        self._playback_hold_until = None
         if not self._mixer_ready:
             return
         try:
@@ -313,8 +330,13 @@ class VoiceAnnouncer:
             import pygame
 
             sound = pygame.mixer.Sound(str(path))
+            duration = float(sound.get_length())
             sound.play()
+            # Pad so the tail isn't clipped when the next round starts.
+            self._playback_hold_until = time.monotonic() + duration + 0.45
+            self._speech_pending = False
         except Exception as exc:  # noqa: BLE001
+            self._speech_pending = False
             print(f"[tts] playback failed: {exc}", file=sys.stderr)
 
     def _request_loop(self) -> None:

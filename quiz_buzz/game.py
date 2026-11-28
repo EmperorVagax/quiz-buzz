@@ -77,7 +77,8 @@ class GameState:
     vote_timeout_s: float = 15.0
     join_timeout_s: float = 5.0
     spin_seconds: float = 3.0
-    reveal_seconds: float = 3.5
+    reveal_seconds: float = 2.5  # minimum board hold after spin
+    reveal_max_seconds: float = 16.0  # cap while waiting for TTS banter
     points_correct: int = 1
 
     phase: Phase = Phase.MENU
@@ -99,6 +100,7 @@ class GameState:
     _spin_plan: list[tuple[float, int]] = field(default_factory=list, repr=False)
     _spin_plan_index: int = field(default=0, repr=False)
     _spin_rng: random.Random = field(default_factory=random.Random, repr=False)
+    _reveal_started_at: float | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         n = self.max_seats
@@ -223,6 +225,7 @@ class GameState:
         self._spin_started_at = None
         self._spin_plan = []
         self._spin_plan_index = 0
+        self._reveal_started_at = None
         self.message = "Orange ←  → Blue · Red select"
 
     def begin_join(self, now: float) -> None:
@@ -496,6 +499,7 @@ class GameState:
         if q is not None:
             self.spin_highlight = q.correct
         self.phase = Phase.REVEAL
+        self._reveal_started_at = now
         self.phase_deadline = now + self.reveal_seconds
         result = self.last_result
         if result is None:
@@ -517,6 +521,16 @@ class GameState:
             rng=self._spin_rng,
         )
         self.message = self.reveal_line
+
+    def hold_reveal_until(self, until: float) -> None:
+        """Keep REVEAL up so banter TTS can finish (clamped to reveal_max_seconds)."""
+        if self.phase != Phase.REVEAL or self._reveal_started_at is None:
+            return
+        min_until = self._reveal_started_at + self.reveal_seconds
+        max_until = self._reveal_started_at + self.reveal_max_seconds
+        target = min(max(until, min_until), max_until)
+        if self.phase_deadline is None or target > self.phase_deadline:
+            self.phase_deadline = target
 
     def time_left(self, now: float) -> float | None:
         if self.phase_deadline is None:

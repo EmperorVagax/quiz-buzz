@@ -121,6 +121,7 @@ class HostApp:
             self._handle_pygame_events(now)
             events = self._poll_input()
             self.game.handle_events(events, now)
+            self._hold_reveal_for_voice(now)
             self.game.tick(now)
             for sound_id in self.game.drain_sfx():
                 self.sfx.play_id(sound_id)
@@ -129,6 +130,7 @@ class HostApp:
                 break
             self._on_game_changed(prev_phase, prev_index)
             self.voice.tick()
+            self._hold_reveal_for_voice(now)
             self._sync_leds(now)
             self._draw(now)
             pygame.display.flip()
@@ -139,6 +141,16 @@ class HostApp:
         if 0 <= index < len(self.game.questions):
             q = self.game.questions[index]
             self.voice.prefetch(question_speech(index + 1, q.question))
+
+    def _hold_reveal_for_voice(self, now: float) -> None:
+        """Don't advance past REVEAL while banter is still synthesizing/playing."""
+        if self.game.phase != Phase.REVEAL:
+            return
+        if not self.voice.status.ready:
+            return
+        until = self.voice.hold_until(now)
+        if until is not None:
+            self.game.hold_reveal_until(until)
 
     def _on_game_changed(self, prev_phase: Phase, prev_index: int) -> None:
         g = self.game

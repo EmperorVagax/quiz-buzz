@@ -275,6 +275,29 @@ class GameTests(unittest.TestCase):
         )
         self.assertTrue("Thunderclap" in line or "Sir Buzzalot" in line)
 
+    def test_reveal_holds_for_tts(self) -> None:
+        qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:1]
+        g = GameState(
+            questions=qs,
+            vote_timeout_s=15,
+            spin_seconds=0.01,
+            reveal_seconds=1.0,
+            reveal_max_seconds=10.0,
+        )
+        now = 80.0
+        _join_all(g, now, seats=[0])
+        g.handle_events([BuzzEvent(0, "answer", 0)], now)
+        now = _finish_spin(g, now)
+        self.assertEqual(g.phase, Phase.REVEAL)
+        started = g._reveal_started_at
+        assert started is not None
+        g.hold_reveal_until(started + 6.0)
+        self.assertAlmostEqual(g.phase_deadline or 0.0, started + 6.0, places=3)
+        g.tick(started + 1.5)
+        self.assertEqual(g.phase, Phase.REVEAL)
+        g.tick((g.phase_deadline or started) + 0.01)
+        self.assertEqual(g.phase, Phase.FINAL)  # only one question
+
     def test_led_blink_until_voted(self) -> None:
         qs = load_questions(ROOT / "data" / "questions.json", shuffle=False)[:2]
         g = GameState(questions=qs, vote_timeout_s=15, reveal_seconds=1.0)
