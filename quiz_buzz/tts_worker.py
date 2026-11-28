@@ -4,7 +4,7 @@ Persistent TTS worker for QuizBuzz (run under Python 3.12 + mlx-audio).
 Protocol (JSON lines on stdin/stdout):
   → {"cmd":"ping"}
   ← {"ok":true,"pong":true}
-  → {"cmd":"synthesize","text":"...","instruct":"...","out":"/path/out.wav","language":"English"}
+  → {"cmd":"synthesize","text":"...","instruct":"...","out":"/path/out.wav","language":"English","temperature":0.25}
   ← {"ok":true,"path":"...","seconds":1.23,"cached":false}
   → {"cmd":"quit"}
   ← {"ok":true,"bye":true}
@@ -26,6 +26,10 @@ DEFAULT_INSTRUCT = (
     "A clear, warm quiz-show host voice, medium pitch, confident and friendly, "
     "speaking British English."
 )
+# VoiceDesign samples a voice each call; keep this low for a steadier host.
+DEFAULT_TEMPERATURE = 0.25
+DEFAULT_TOP_K = 20
+DEFAULT_TOP_P = 0.85
 
 
 def _reply(obj: dict) -> None:
@@ -90,6 +94,9 @@ def main() -> int:
         out = Path(req.get("out") or "")
         instruct = (req.get("instruct") or DEFAULT_INSTRUCT).strip()
         language = req.get("language") or "English"
+        temperature = float(req.get("temperature", DEFAULT_TEMPERATURE))
+        top_k = int(req.get("top_k", DEFAULT_TOP_K))
+        top_p = float(req.get("top_p", DEFAULT_TOP_P))
         if not text or not out:
             _reply({"ok": False, "error": "text and out required"})
             continue
@@ -108,6 +115,9 @@ def main() -> int:
                     text=text,
                     language=language,
                     instruct=instruct,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
                 )
             )
             if not results:

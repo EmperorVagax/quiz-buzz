@@ -26,6 +26,9 @@ DEFAULT_INSTRUCT = (
     "A clear, warm quiz-show host voice, medium pitch, confident and friendly, "
     "speaking British English."
 )
+DEFAULT_TEMPERATURE = 0.25
+DEFAULT_TOP_K = 20
+DEFAULT_TOP_P = 0.85
 
 # Short host cues — generated once and reused.
 CUE_TEXTS = {
@@ -45,11 +48,21 @@ def default_cache_dir() -> Path:
     return Path(__file__).resolve().parent.parent / ".tts_cache"
 
 
-def cache_key(text: str, instruct: str, model: str) -> str:
+def cache_key(
+    text: str,
+    instruct: str,
+    model: str,
+    *,
+    temperature: float = DEFAULT_TEMPERATURE,
+    top_k: int = DEFAULT_TOP_K,
+    top_p: float = DEFAULT_TOP_P,
+) -> str:
     h = hashlib.sha256()
     h.update(model.encode())
     h.update(b"\0")
     h.update(instruct.encode())
+    h.update(b"\0")
+    h.update(f"t={temperature:g};k={top_k};p={top_p:g}".encode())
     h.update(b"\0")
     h.update(text.encode())
     return h.hexdigest()[:24]
@@ -110,6 +123,9 @@ class VoiceAnnouncer:
         enabled: bool = False,
         model: str = DEFAULT_MODEL,
         instruct: str = DEFAULT_INSTRUCT,
+        temperature: float = DEFAULT_TEMPERATURE,
+        top_k: int = DEFAULT_TOP_K,
+        top_p: float = DEFAULT_TOP_P,
         cache_dir: Path | None = None,
         python_bin: str | None = None,
         language: str = "English",
@@ -117,6 +133,9 @@ class VoiceAnnouncer:
         self.enabled = enabled
         self.model = model
         self.instruct = instruct
+        self.temperature = temperature
+        self.top_k = top_k
+        self.top_p = top_p
         self.language = language
         self.cache_dir = cache_dir or default_cache_dir()
         self.python_bin = python_bin
@@ -234,7 +253,14 @@ class VoiceAnnouncer:
             self.status = VoiceStatus(self.enabled, False, "stopped")
 
     def wav_path_for(self, text: str) -> Path:
-        key = cache_key(text, self.instruct, self.model)
+        key = cache_key(
+            text,
+            self.instruct,
+            self.model,
+            temperature=self.temperature,
+            top_k=self.top_k,
+            top_p=self.top_p,
+        )
         return self.cache_dir / f"{key}.wav"
 
     def prefetch(self, text: str, on_done: Callable[[Path | None], None] | None = None) -> None:
@@ -350,6 +376,9 @@ class VoiceAnnouncer:
             "instruct": self.instruct,
             "language": self.language,
             "out": str(path),
+            "temperature": self.temperature,
+            "top_k": self.top_k,
+            "top_p": self.top_p,
         }
         with self._lock:
             try:

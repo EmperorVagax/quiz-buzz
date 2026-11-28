@@ -166,6 +166,11 @@ class TtsHelperTests(unittest.TestCase):
         b = cache_key("Hello", "voice", "model")
         self.assertEqual(a, b)
 
+    def test_cache_key_includes_sampling(self) -> None:
+        low = cache_key("Hello", "voice", "model", temperature=0.25)
+        high = cache_key("Hello", "voice", "model", temperature=0.9)
+        self.assertNotEqual(low, high)
+
 
 if __name__ == "__main__":
     unittest.main()

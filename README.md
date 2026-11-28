@@ -158,6 +158,8 @@ Reveal **stops** question playback before the short correct/wrong cue. Next ques
 
 Voice preset is a VoiceDesign instruct string (`--tts-voice` to override).
 
+Sampling defaults are deliberately low (`temperature=0.25`, `top_k=20`, `top_p=0.85`) so the VoiceDesign host stays steadier across lines. Override with `--tts-temperature` / `--tts-top-k` / `--tts-top-p`. Cache keys include those values, so changing them regenerates WAVs without wiping `.tts_cache`.
+
 ## Repo / remote
 
 GitHub: [EmperorVagax/quiz-buzz](https://github.com/EmperorVagax/quiz-buzz)

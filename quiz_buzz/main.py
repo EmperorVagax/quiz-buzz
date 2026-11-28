@@ -12,7 +12,15 @@ import pygame
 from .buzz_hid import ANSWER_TO_COLOR, BuzzDevice, BuzzEvent, describe_connection
 from .game import MENU_LABELS, GameState, Phase
 from .questions import COLOR_ORDER, load_questions
-from .tts import DEFAULT_INSTRUCT, DEFAULT_MODEL, VoiceAnnouncer, question_speech
+from .tts import (
+    DEFAULT_INSTRUCT,
+    DEFAULT_MODEL,
+    DEFAULT_TEMPERATURE,
+    DEFAULT_TOP_K,
+    DEFAULT_TOP_P,
+    VoiceAnnouncer,
+    question_speech,
+)
 
 # Buzz button colors (screen + controller)
 COLORS = {
@@ -463,6 +471,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tts-python", type=str, default=None, help="Python binary with mlx-audio (else auto-detect)")
     p.add_argument("--tts-model", type=str, default=DEFAULT_MODEL, help="Hugging Face / local MLX model id")
     p.add_argument("--tts-voice", type=str, default=DEFAULT_INSTRUCT, help="VoiceDesign instruct / voice preset")
+    p.add_argument(
+        "--tts-temperature",
+        type=float,
+        default=DEFAULT_TEMPERATURE,
+        help=f"VoiceDesign sampling temperature (default {DEFAULT_TEMPERATURE}; lower = steadier voice)",
+    )
+    p.add_argument("--tts-top-k", type=int, default=DEFAULT_TOP_K, help="VoiceDesign top_k")
+    p.add_argument("--tts-top-p", type=float, default=DEFAULT_TOP_P, help="VoiceDesign top_p")
     return p
 
 
@@ -481,6 +497,9 @@ def main(argv: list[str] | None = None) -> int:
         enabled=bool(args.tts),
         model=args.tts_model,
         instruct=args.tts_voice,
+        temperature=float(args.tts_temperature),
+        top_k=int(args.tts_top_k),
+        top_p=float(args.tts_top_p),
         python_bin=args.tts_python,
     )
     vstatus = voice.start()
